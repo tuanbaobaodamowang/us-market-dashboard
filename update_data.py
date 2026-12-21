@@ -1,5 +1,5 @@
 import json
-import math
+import os
 from datetime import datetime, timezone
 import pandas as pd
 import requests
@@ -15,6 +15,38 @@ EQUITY_TICKERS = [
 VOL_TICKERS = ["^VIX", "^VIX9D", "^VIX3M", "^VVIX", "^SKEW"]
 ALL_TICKERS = EQUITY_TICKERS + VOL_TICKERS
 LEADERS_10 = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "AVGO", "TSM", "AMD"]
+HISTORY_FILE = "history.json"
+
+
+def load_history():
+    if os.path.exists(HISTORY_FILE):
+        try:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"gex": [], "pc_equity": [], "pc_total": [], "pc_index": []}
+
+
+def save_history(hist):
+    # 最多保留最近 252 个交易日（约 1 年）
+    for k in ["gex", "pc_equity", "pc_total", "pc_index"]:
+        hist[k] = hist.get(k, [])[-252:]
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(hist, f, ensure_ascii=False, indent=2)
+
+
+def upsert_daily(series_list, date_str, val):
+    """按交易日期写入或覆盖当天数值"""
+    if val is None:
+        return series_list
+    for item in series_list:
+        if item["date"] == date_str:
+            item["val"] = val
+            return series_list
+    series_list.append({"date": date_str, "val": val})
+    series_list.sort(key=lambda x: x["date"])
+    return series_list
 
 
 def fetch_cboe_csv_latest(url: str):
@@ -26,10 +58,24 @@ def fetch_cboe_csv_latest(url: str):
         if len(lines) < 2:
             return None
         last_parts = lines[-1].split(",")
-        # CBOE CSV 格式通常为 DATE,CLOSE 或 DATE,OPEN,HIGH,LOW,CLOSE
         return float(last_parts[-1])
     except Exception:
         return None
+
+
+def fetch_cboe_pc_ratios():
+    """从 CBOE 公开汇总接口抓取最新 Equity / Total / Index Put/Call Ratio"""
+    urls = {
+        "pc_equity": "https://cdn.cboe.com/data/us/options/market_statistics/daily/equity_pc.csv",
+        "pc_total": "https://cdn.cboe.com/data/us/options/market_statistics/daily/total_pc.csv",
+        "pc_index": "https://cdn.cboe.com/data/us/options/market_statistics/daily/index_pc.csv",
+    }
+    res = {}
+    for key, url in urls.items():
+        val = fetch_cboe_csv_latest(url)
+        if val is not None and 0.1 < val < 5.0:
+            res[key] = round(val, 3)
+    return res
 
 
 def compute_spx_gex_from_cboe():
@@ -53,13 +99,11 @@ def compute_spx_gex_from_cboe():
             gamma = opt.get("gamma") or 0
             if oi <= 0 or gamma == 0:
                 continue
-            # 解析期权类型与行权价 (SPX 格式末尾为 C/P + 8位行权价*1000)
             try:
                 is_call = "C" in sym[-9]
                 strike = float(sym[-8:]) / 1000.0
             except Exception:
                 continue
-            # 过滤过远的极度虚值噪音
             if strike < spot * 0.75 or strike > spot * 1.25:
                 continue
             gex = oi * gamma * 100.0 * (spot ** 2) * 0.01
@@ -67,7 +111,6 @@ def compute_spx_gex_from_cboe():
             net_gex_dollars += signed
             strike_gex[strike] = strike_gex.get(strike, 0.0) + signed
 
-        # 估算 Gamma Flip：寻找累计 GEX 由负转正最接近现价的临界行权价
         flip_price = None
         sorted_strikes = sorted(strike_gex.keys())
         cum = 0.0
@@ -92,6 +135,9 @@ def compute_spx_gex_from_cboe():
 
 
 def main():
+    now_utc = datetime.now(timezone.utc)
+    today_str = now_utc.strftime("%Y-%m-%d")
+
     raw = yf.download(ALL_TICKERS, period="3mo", interval="1d", group_by="ticker", auto_adjust=False, progress=False)
     quotes = {}
     tech_below_ma20 = 0
@@ -121,7 +167,6 @@ def main():
         except Exception:
             continue
 
-    # 兼容老字段名
     if "^VIX3M" in quotes and "^VXV" not in quotes:
         quotes["^VXV"] = quotes["^VIX3M"]
 
@@ -140,10 +185,33 @@ def main():
         metrics["dspx_vix_ratio"] = round(dspx / quotes["^VIX"]["price"], 2)
 
     # 估算 SPX GEX & Gamma Flip
-    metrics.update(compute_spx_gex_from_cboe())
+    gex_info = compute_spx_gex_from_cboe()
+    metrics.update(gex_info)
+
+    # 维护 history.json：自动计算 GEX 1Y 滚动分位数 & P/C 5DMA
+    hist = load_history()
+    if "spx_net_gex_b" in gex_info:
+        hist["gex"] = upsert_daily(hist.get("gex", []), today_str, gex_info["spx_net_gex_b"])
+        vals = [x["val"] for x in hist["gex"]]
+        if len(vals) >= 2:
+            cur = gex_info["spx_net_gex_b"]
+            rank = sum(1 for v in vals if v <= cur) / len(vals) * 100.0
+            metrics["spx_gex_pct_1y"] = round(rank)
+            metrics["gex_history_days"] = len(vals)
+
+    pc_today = fetch_cboe_pc_ratios()
+    for key in ["pc_equity", "pc_total", "pc_index"]:
+        if key in pc_today:
+            hist[key] = upsert_daily(hist.get(key, []), today_str, pc_today[key])
+        series = [x["val"] for x in hist.get(key, [])]
+        if series:
+            dma5 = sum(series[-5:]) / min(5, len(series))
+            metrics[f"{key}_5dma"] = round(dma5, 2)
+
+    save_history(hist)
 
     output = {
-        "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "updated_at": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
         "quotes": quotes,
         "metrics": metrics
     }
