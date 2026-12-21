@@ -1,57 +1,57 @@
 {
-  "updated_at": "2026-12-21 14:48 UTC",
+  "updated_at": "2026-12-21 15:24 UTC",
   "quotes": {
     "AAPL": {
-      "price": 340.82,
-      "pct": 0.91
+      "price": 341.23,
+      "pct": 1.03
     },
     "MSFT": {
-      "price": 461.0,
-      "pct": 1.96
+      "price": 464.91,
+      "pct": 2.82
     },
     "NVDA": {
-      "price": 141.56,
-      "pct": 0.24
+      "price": 143.0,
+      "pct": 1.26
     },
     "GOOGL": {
-      "price": 293.89,
-      "pct": 4.03
+      "price": 295.1,
+      "pct": 4.46
     },
     "AMZN": {
-      "price": 268.29,
-      "pct": 1.48
+      "price": 268.31,
+      "pct": 1.49
     },
     "META": {
-      "price": 728.66,
-      "pct": 2.27
+      "price": 733.32,
+      "pct": 2.93
     },
     "TSLA": {
-      "price": 397.11,
-      "pct": 0.96
+      "price": 398.27,
+      "pct": 1.26
     },
     "AVGO": {
-      "price": 396.21,
-      "pct": 1.32
+      "price": 391.62,
+      "pct": 0.15
     },
     "TSM": {
-      "price": 356.97,
-      "pct": 0.54
+      "price": 355.43,
+      "pct": 0.1
     },
     "AMD": {
-      "price": 502.0,
-      "pct": -2.11
+      "price": 500.59,
+      "pct": -2.39
     },
     "^VIX": {
-      "price": 17.24,
-      "pct": -0.86
+      "price": 17.79,
+      "pct": 2.3
     },
     "^VIX9D": {
-      "price": 15.44,
-      "pct": 8.05
+      "price": 15.91,
+      "pct": 11.34
     },
     "^VVIX": {
-      "price": 88.52,
-      "pct": 1.07
+      "price": 89.29,
+      "pct": 1.95
     }
   }
 }
