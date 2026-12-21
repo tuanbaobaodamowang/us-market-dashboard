@@ -2,26 +2,43 @@ name: Update Market Data
 
 on:
   schedule:
-    # 每天 UTC 21:30（新加坡次日 05:30 美股收盘后）自动运行
-    - cron: '30 21 * * 1-5'
-  workflow_dispatch:
+    # 美股冬令时（11月-次年3月）：常规盘中为 UTC 14:30 - 21:00（新加坡时间 22:30 - 次日 05:00）
+    # 14:20 起每 10 分钟（覆盖开盘前与开盘前半小时）
+    - cron: '20,30,40,50 14 * * 1-5'
+    # 15:00 - 20:50 每 10 分钟
+    - cron: '*/10 15-20 * * 1-5'
+    # 收盘后 21:05 与 21:20 补抓最终收盘价
+    - cron: '5,20 21 * * 1-5'
+  workflow_dispatch: # 允许在 Actions 页面随时手动点 Run workflow 立即更新
 
 permissions:
   contents: write
+
+concurrency:
+  group: update-market-data
+  cancel-in-progress: false # 防止上一次还没跑完就被下一次中断
 
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install yfinance
-      - run: python update_data.py
-      - run: |
+
+      - name: Install dependencies
+        run: pip install yfinance
+
+      - name: Fetch latest market data
+        run: python update_data.py
+
+      - name: Commit and push data.json
+        run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
           git add data.json
-          git commit -m "Auto update market data" || exit 0
-          git push
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto update market data" && git push)
