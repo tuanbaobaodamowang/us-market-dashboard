@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>美股期权微观结构与流动性监控仪表盘</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --green: #059669;
+      --green-bg: #ecfdf5;
+      --blue: #2563eb;
+      --dark: #0f172a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 14px;
+      line-height: 1.45;
+    }
+    .container { max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge-dark {
+      background: var(--dark); color: #fff; font-size: 11px; font-weight: 700;
+      padding: 3px 8px; border-radius: 5px; letter-spacing: 0.4px; white-space: nowrap;
+    }
+    .badge-green {
+      background: var(--green-bg); color: var(--green); border: 1px solid #a7f3d0;
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+    }
+    .sub-meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .header-stats { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .stress-box {
+      border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px;
+      display: flex; align-items: center; gap: 12px; background: #fff;
+    }
+    .stress-val { font-size: 26px; font-weight: 800; color: var(--red); line-height: 1; }
+    .stress-bar-wrap { width: 110px; }
+    .stress-bar { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
+    .stress-fill { height: 100%; background: var(--red); width: 71%; border-radius: 99px; transition: width 0.25s; }
+    .stress-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 3px; }
+    .regime-box {
+      background: var(--red-bg); border: 1px solid #fecaca; border-radius: 10px; padding: 8px 14px; min-width: 240px;
+    }
+    .regime-title { font-size: 11px; color: var(--muted); }
+    .regime-text { font-size: 13px; font-weight: 700; color: var(--red); margin-top: 2px; }
+    .scenario-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between;
+      padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--border);
+    }
+    .btn-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .btn {
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      padding: 5px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; transition: 0.15s; white-space: nowrap;
+    }
+    .btn:hover { background: #f1f5f9; }
+    .btn.active { background: var(--dark); color: #fff; border-color: var(--dark); font-weight: 600; }
+
+    /* Top Priority Row */
+    .top-grid { display: grid; grid-template-columns: 1.65fr 1fr; gap: 12px; }
+    @media (max-width: 1024px) { .top-grid { grid-template-columns: 1fr; } }
+    .section-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; flex-wrap: nowrap;
+    }
+    .section-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .dot-bar { width: 4px; height: 15px; border-radius: 2px; background: var(--blue); display: inline-block; }
+    .dot-bar.red { background: var(--red); }
+    .dot-bar.indigo { background: #4f46e5; }
+    .heatmap-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    @media (max-width: 680px) { .heatmap-grid { grid-template-columns: repeat(2, 1fr); } }
+    .sector-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: #f8fafc; }
+    .sector-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+    .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+    .tile {
+      border-radius: 6px; padding: 6px 7px; color: #fff; font-size: 11px; cursor: default;
+      display: flex; flex-direction: column; justify-content: space-between; min-height: 52px;
+    }
+    .tile-top { display: flex; justify-content: space-between; font-weight: 700; }
+    .tile-bot { display: flex; justify-content: space-between; font-size: 10px; margin-top: 4px; opacity: 0.95; }
+    .bg-r3 { background: #b91c1c; } .bg-r2 { background: #dc2626; } .bg-r1 { background: #f87171; color: #0f172a; }
+    .bg-n  { background: #cbd5e1; color: #0f172a; }
+    .bg-g1 { background: #6ee7b7; color: #0f172a; } .bg-g2 { background: #10b981; } .bg-g3 { background: #047857; }
+
+    /* VIX Box */
+    .vix-stats { display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .vix-main { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+    .vix-big { font-size: 30px; font-weight: 800; color: var(--red); line-height: 1.1; }
+    .vix-mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .mini-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; text-align: center; }
+    .mini-box.span2 { grid-column: span 2; display: flex; align-items: center; justify-content: space-between; text-align: left; }
+    .mini-label { font-size: 11px; color: var(--muted); }
+    .mini-val { font-size: 16px; font-weight: 700; }
+    .status-pill {
+      display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .pill-red { background: var(--red-bg); color: var(--red); border: 1px solid #fecaca; }
+    .pill-amber { background: var(--amber-bg); color: var(--amber); border: 1px solid #fde68a; }
+    .pill-green { background: var(--green-bg); color: var(--green); border: 1px solid #a7f3d0; }
+
+    /* Top 10 Tech Row */
+    .tech-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 7px; }
+    @media (max-width: 1180px) { .tech-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+    @media (max-width: 600px) { .tech-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .tech-card {
+      border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: #fff;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .tech-card.focus { border: 1.5px solid #6366f1; background: #f5f7ff; }
+    .tech-sym { font-weight: 800; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+    .focus-tag { font-size: 10px; background: #e0e7ff; color: #4338ca; padding: 1px 5px; border-radius: 4px; font-weight: 600; }
+    .tech-price { font-size: 13px; font-weight: 700; }
+    .tech-pct { font-size: 11px; font-weight: 600; }
+    .tech-status { text-align: center; margin-top: 4px; font-size: 10px; padding: 2px 4px; border-radius: 4px; font-weight: 700; }
+
+    /* Charts Row */
+    .mid-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    @media (max-width: 1024px) { .mid-grid { grid-template-columns: 1fr; } }
+    .bar-row { margin-bottom: 12px; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+    .div-track { position: relative; height: 14px; background: #f1f5f9; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+    .div-zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 1.5px; background: #64748b; z-index: 2; }
+    .div-fill { position: absolute; top: 0; bottom: 0; transition: all 0.2s; }
+    .bar-meta { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+    /* Sliders Row */
+    .slider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    @media (max-width: 1024px) { .slider-grid { grid-template-columns: 1fr; } }
+    .slider-item { margin-bottom: 12px; }
+    .slider-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+    .slider-name { font-size: 12px; font-weight: 700; }
+    .slider-val-group { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .val-box {
+      font-size: 12px; font-weight: 700; background: #f8fafc; border: 1px solid var(--border);
+      padding: 1px 6px; border-radius: 5px; min-width: 52px; text-align: right; white-space: nowrap;
+    }
+    .slider-sub { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+    input[type="range"] { width: 100%; accent-color: #1e3a8a; cursor: pointer; }
+
+    /* Checklist */
+    .check-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 900px) { .check-grid { grid-template-columns: 1fr; } }
+    .check-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .check-box.risk { border-color: #fecaca; background: #fffafb; }
+    .check-box.heal { border-color: #a7f3d0; background: #f8fffb; }
+    .check-item {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+      border: 1px solid var(--border); background: #fff; border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-size: 12px;
+    }
+    .check-item.triggered { border-color: var(--red); background: var(--red-bg); }
+    .check-item label { display: flex; gap: 8px; cursor: pointer; flex: 1; }
+    .check-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <!-- Header -->
+  <div class="card">
+    <div class="header">
+      <div>
+        <div class="brand-row">
+          <span class="badge-dark">INSTITUTIONAL MONITOR</span>
+          <h1 style="font-size:18px;font-weight:800;">美股期权微观结构与流动性监控仪表盘</h1>
+          <span class="badge-green" id="dataSourceBadge">● 默认模拟口径</span>
+        </div>
+        <div class="sub-meta">口径参考：CBOE / SpotGamma / Squeezemetrics &nbsp;|&nbsp; <span id="updatedAt">数据基准：等待同步 data.json</span></div>
+      </div>
+      <div class="header-stats">
+        <div class="stress-box">
+          <div>
+            <div style="font-size:11px;color:var(--muted);">综合压力指数</div>
+            <div class="stress-val"><span id="stressScore">71</span><span style="font-size:13px;color:var(--muted);font-weight:600;"> /100</span></div>
+          </div>
+          <div class="stress-bar-wrap">
+            <div class="stress-bar"><div class="stress-fill" id="stressFill"></div></div>
+            <div class="stress-labels"><span>稳态</span><span>警戒</span><span>踩踏</span></div>
+          </div>
+        </div>
+        <div class="regime-box" id="regimeBox">
+          <div class="regime-title">系统自动判定阶段</div>
+          <div class="regime-text" id="regimeText">● 阶段三：负反馈翻转与 Vanna 踩踏加速期</div>
+        </div>
+      </div>
+    </div>
+    <div class="scenario-bar">
+      <div class="btn-group">
+        <span style="font-size:12px;color:var(--muted);font-weight:600;">情景推演：</span>
+        <button class="btn active" onclick="applyScenario('current', this)">当前实盘</button>
+        <button class="btn" onclick="applyScenario('s1', this)">阶段一：离散繁荣稳态</button>
+        <button class="btn" onclick="applyScenario('s2', this)">阶段二：偏度与个股预警</button>
+        <button class="btn" onclick="applyScenario('s3', this)">阶段三升级：宏观全面防御</button>
+        <button class="btn" onclick="applyScenario('s4', this)">阶段四：OPEX重置/反向Vanna</button>
+      </div>
+      <button class="btn" onclick="resetData()">↺ 重置数据</button>
+    </div>
+  </div>
+
+  <!-- Top Row: Heatmap + VIX -->
+  <div class="top-grid">
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <div class="section-title"><span class="dot-bar"></span>美股市场热力图 (S&P 500 板块与权重股)</div>
+          <div style="font-size:11px;color:var(--muted);">悬停查看股价与涨跌幅；自动对接 data.json 或随情景推演联动</div>
+        </div>
+        <span style="font-size:11px;color:var(--muted);white-space:nowrap;">-3%+ <span style="color:#b91c1c;">■</span><span style="color:#f87171;">■</span><span style="color:#cbd5e1;">■</span><span style="color:#6ee7b7;">■</span><span style="color:#047857;">■</span> +3%+</span>
+      </div>
+      <div class="heatmap-grid" id="heatmapContainer"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <div class="section-title" style="font-size:14px;"><span class="dot-bar red"></span>VIX 与波动率核心监控</div>
+        <span class="status-pill pill-red" id="termBadge">1.05x Backwardation 倒挂</span>
+      </div>
+      <div class="vix-stats">
+        <div class="vix-main">
+          <div style="font-size:11px;color:var(--muted);">VIX (30天基准)</div>
+          <div style="display:flex;align-items:baseline;gap:8px;margin:4px 0;">
+            <span class="vix-big" id="topVix">28.4</span>
+            <span class="status-pill pill-red" id="topVixStatus">破红线</span>
+          </div>
+          <div style="font-size:11px;color:var(--muted);">Vanna 触发阈值：28.0</div>
+        </div>
+        <div class="vix-mini-grid">
+          <div class="mini-box"><div class="mini-label">VIX9D</div><div class="mini-val" id="topVix9d">29.3</div></div>
+          <div class="mini-box"><div class="mini-label">VXV (3M)</div><div class="mini-val" id="topVxv">27.0</div></div>
+          <div class="mini-box span2">
+            <span class="mini-label">VVIX (波动率之波动率)</span>
+            <span class="mini-val" style="color:var(--red);" id="topVvix">122.0</span>
+          </div>
+        </div>
+      </div>
+      <div style="height:135px;"><canvas id="miniVixChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Top 10 Tech Watchlist -->
+  <div class="card">
+    <div class="section-head">
+      <div class="section-title"><span class="dot-bar indigo"></span>Top 10 科技股监控 (Tech Leadership Watchlist)</div>
+      <div style="font-size:11px;color:var(--muted);white-space:nowrap;">● 重点盯防：GOOGL / NVDA &nbsp;|&nbsp; <span style="color:var(--green);">● 正常</span> <span style="color:var(--amber);">● 警戒</span> <span style="color:var(--red);">● 触发红线</span></div>
+    </div>
+    <div class="tech-grid" id="techGrid"></div>
+  </div>
+
+  <!-- Mid Charts Row -->
+  <div class="mid-grid">
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <div class="section-title">波动率期限结构曲线</div>
+          <div style="font-size:11px;color:var(--muted);">VIX9D / VIX 30D / VXV 3M (虚线为 28.0 Vanna 阈值)</div>
+        </div>
+        <span class="status-pill pill-red" id="curveBadge">Backwardation 倒挂</span>
+      </div>
+      <div style="height:190px;"><canvas id="termChart"></canvas></div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <div class="section-title">期权流量扩散对比 (CBOE P/C)</div>
+          <div style="font-size:11px;color:var(--muted);">当前量能比 vs 风险扩散红线阈值 (0.80 / 1.25 / 1.25)</div>
+        </div>
+        <span class="status-pill pill-amber" id="pcBadge">个股率先发力</span>
+      </div>
+      <div style="height:190px;"><canvas id="pcChart"></canvas></div>
+    </div>
+
+    <div class="card">
+      <div class="section-head">
+        <div>
+          <div class="section-title">做市商库存与历史底线水位</div>
+          <div style="font-size:11px;color:var(--muted);">Dealer Agg Gamma (-$8.6B 底线) / GEX / Net Delta</div>
+        </div>
+        <span class="status-pill pill-red" id="gexBadge">负 Gamma 加速区</span>
+      </div>
+      <div style="margin-top:8px;">
+        <div class="bar-row">
+          <div class="bar-head"><span>SPX Dealer Agg Gamma</span><span style="color:var(--red);" id="dispAggGamma">$-7.3 B</span></div>
+          <div class="div-track"><div class="div-zero"></div><div class="div-fill" id="barAggGamma" style="background:var(--red);"></div></div>
+          <div class="bar-meta"><span>底线 -$8.6B</span><span>零轴 0.0B</span><span>正 Gamma +$10B</span></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>SPX Gamma Exposure (GEX)</span><span style="color:var(--red);" id="dispGex">$-100.5 B</span></div>
+          <div class="div-track"><div class="div-zero"></div><div class="div-fill" id="barGex" style="background:var(--red);"></div></div>
+          <div class="bar-meta"><span>-$130B (极值)</span><span>零轴 0B</span><span>+$130B</span></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-head"><span>Estimated Net Delta Flow</span><span style="color:var(--red);" id="dispDelta">-110</span></div>
+          <div class="div-track"><div class="div-zero"></div><div class="div-fill" id="barDelta" style="background:var(--red);"></div></div>
+          <div class="bar-meta"><span>-150 (机械卖出)</span><span>零轴平衡</span><span>+150 (买回对冲)</span></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;border-top:1px solid var(--border);padding-top:8px;">
+          <span style="color:var(--muted);">距离 -$8.6B 历史底线缓冲：</span>
+          <strong style="color:var(--amber);" id="gammaBuffer">+$1.3 B</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Sliders -->
+  <div class="card">
+    <div class="section-head">
+      <div class="section-title"><span class="dot-bar"></span>微观结构交互式参数调节 (实时联动全盘压力、图表与复盘清单)</div>
+      <span style="font-size:11px;color:var(--muted);">拖动任意滑块模拟盘中极端波动</span>
+    </div>
+    <div class="slider-grid">
+      <div class="card" style="box-shadow:none;background:#fcfdff;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">一、离散与相关性</div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">VIXEQ / VIX 比值</span><div class="slider-val-group"><span class="val-box" id="v_vixeq">1.60x</span><span class="status-pill pill-red" id="s_vixeq">触发红线</span></div></div>
+          <div class="slider-sub">红线 &lt; 2.00 (高位断崖回落)</div>
+          <input type="range" id="in_vixeq" min="1.2" max="2.6" step="0.05" value="1.60" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">DSPX 官方离散度指数</span><div class="slider-val-group"><span class="val-box" id="v_dspx">37.2</span><span class="status-pill pill-amber" id="s_dspx">警戒</span></div></div>
+          <div class="slider-sub">相关性飙升时高位回落 (&lt; 35 高危)</div>
+          <input type="range" id="in_dspx" min="20" max="55" step="0.5" value="37.2" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">NVIDIA 股价风向标</span><div class="slider-val-group"><span class="val-box" id="v_nvda">$146.0</span><span class="status-pill pill-red" id="s_nvda">触发红线</span></div></div>
+          <div class="slider-sub">上升通道关键考验位 ~150</div>
+          <input type="range" id="in_nvda" min="110" max="190" step="1" value="146" oninput="onSlider()" />
+        </div>
+      </div>
+
+      <div class="card" style="box-shadow:none;background:#fcfdff;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">二、波动率与流动性挤兑</div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">30天基准 VIX</span><div class="slider-val-group"><span class="val-box" id="v_vix">28.4</span><span class="status-pill pill-red" id="s_vix">触发红线</span></div></div>
+          <div class="slider-sub">红线 &gt; 28.0 (触发 Vanna 踩踏)</div>
+          <input type="range" id="in_vix" min="12" max="45" step="0.2" value="28.4" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">VVIX (波动率的波动率)</span><div class="slider-val-group"><span class="val-box" id="v_vvix">122.0</span><span class="status-pill pill-red" id="s_vvix">触发红线</span></div></div>
+          <div class="slider-sub">红线 110 ~ 120 (流动性挤兑)</div>
+          <input type="range" id="in_vvix" min="75" max="160" step="1" value="122" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">CBOE SKEW 偏度指数</span><div class="slider-val-group"><span class="val-box" id="v_skew">141.0</span><span class="status-pill pill-amber" id="s_skew">警戒</span></div></div>
+          <div class="slider-sub">警戒区 140~170 (尾部抢筹避险)</div>
+          <input type="range" id="in_skew" min="115" max="175" step="1" value="141" oninput="onSlider()" />
+        </div>
+      </div>
+
+      <div class="card" style="box-shadow:none;background:#fcfdff;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">三、期限结构与斜率</div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">VIX / VXV (倒挂比率)</span><div class="slider-val-group"><span class="val-box" id="v_ratio">1.05x</span><span class="status-pill pill-red" id="s_ratio">触发红线</span></div></div>
+          <div class="slider-sub">红线 &gt; 1.00 (Backwardation)</div>
+          <input type="range" id="in_ratio" min="0.80" max="1.25" step="0.01" value="1.05" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">VIX9D / VIX (短端爆发)</span><div class="slider-val-group"><span class="val-box" id="v_r9d">1.03x</span><span class="status-pill pill-red" id="s_r9d">触发红线</span></div></div>
+          <div class="slider-sub">红线 &gt; 1.00 (超短端反超)</div>
+          <input type="range" id="in_r9d" min="0.80" max="1.25" step="0.01" value="1.03" oninput="onSlider()" />
+        </div>
+      </div>
+
+      <div class="card" style="box-shadow:none;background:#fcfdff;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">四、期权流量 (CBOE Put/Call)</div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">个股 P/C (灰线)</span><div class="slider-val-group"><span class="val-box" id="v_pcs">0.72</span><span class="status-pill pill-amber" id="s_pcs">警戒</span></div></div>
+          <div class="slider-sub">红线 &gt; 0.80 (个股去杠杆)</div>
+          <input type="range" id="in_pcs" min="0.45" max="1.20" step="0.01" value="0.72" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">全市场综合 P/C (橙线)</span><div class="slider-val-group"><span class="val-box" id="v_pct">1.05</span><span class="status-pill pill-amber" id="s_pct">警戒</span></div></div>
+          <div class="slider-sub">红线 &gt; 1.25 (全市场扩散)</div>
+          <input type="range" id="in_pct" min="0.70" max="1.60" step="0.01" value="1.05" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">指数 P/C (蓝线)</span><div class="slider-val-group"><span class="val-box" id="v_pci">1.15</span><span class="status-pill pill-amber" id="s_pci">警戒</span></div></div>
+          <div class="slider-sub">红线 &gt; 1.25 (宏观全面防御)</div>
+          <input type="range" id="in_pci" min="0.80" max="1.70" step="0.01" value="1.15" oninput="onSlider()" />
+        </div>
+      </div>
+
+      <div class="card" style="box-shadow:none;background:#fcfdff;grid-column:span 2;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">五、做市商敞口 (Hedging Flow)</div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">SPX GEX 敞口 ($B)</span><div class="slider-val-group"><span class="val-box" id="v_gex">-100.5</span><span class="status-pill pill-red" id="s_gex">触发红线</span></div></div>
+          <div class="slider-sub">零轴翻转 (极值 -$97B ~ -$130B)</div>
+          <input type="range" id="in_gex" min="-130" max="130" step="0.5" value="-100.5" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">SPX Dealer Agg Gamma ($B)</span><div class="slider-val-group"><span class="val-box" id="v_agg">-7.3</span><span class="status-pill pill-red" id="s_agg">触发红线</span></div></div>
+          <div class="slider-sub">历史底线 -$8.6B / 零轴翻转</div>
+          <input type="range" id="in_agg" min="-10" max="10" step="0.1" value="-7.3" oninput="onSlider()" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-head"><span class="slider-name">Estimated Net Delta Flow</span><div class="slider-val-group"><span class="val-box" id="v_delta">-110</span><span class="status-pill pill-red" id="s_delta">触发红线</span></div></div>
+          <div class="slider-sub">零轴平衡点 (负值=机械卖出)</div>
+          <input type="range" id="in_delta" min="-150" max="150" step="1" value="-110" oninput="onSlider()" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Daily Checklist -->
+  <div class="card">
+    <div class="section-head">
+      <div class="section-title"><span class="dot-bar indigo"></span>每日复盘 Checklist (支持人工勾选 + 指标自动高亮触发状态)</div>
+      <div style="display:flex;gap:8px;">
+        <span class="status-pill pill-red" id="riskCount">风险触发: 1/4</span>
+        <span class="status-pill pill-green" id="healCount">修复触发: 0/4</span>
+      </div>
+    </div>
+    <div class="check-grid">
+      <div class="check-box risk">
+        <div style="font-size:13px;font-weight:700;color:var(--red);">● 风险升级确认项 (向全市场扩散)</div>
+        <div class="check-item" id="chk_r1"><label><input type="checkbox" id="cb_r1" /><div><div>个股 P/C 突破 0.80 且全市场 P/C 冲击 1.25</div><div class="check-desc">确认高估值/拥挤个股去杠杆向全市场扩散</div></div></label><span class="status-pill pill-amber" id="st_r1">未触发</span></div>
+        <div class="check-item" id="chk_r2"><label><input type="checkbox" id="cb_r2" /><div><div>指数 P/C 放量站稳 1.25 上方 (机构全面宏观防御)</div><div class="check-desc">蓝线突破基准线，标志宏观恐慌对冲全面打满</div></div></label><span class="status-pill pill-amber" id="st_r2">未触发</span></div>
+        <div class="check-item" id="chk_r3"><label><input type="checkbox" id="cb_r3" /><div><div>SPX Dealer Agg Gamma 有效跌穿 -8.6B 历史底线</div><div class="check-desc">做市商流动性缓冲彻底击穿历史极值区间</div></div></label><span class="status-pill pill-amber" id="st_r3">未触发</span></div>
+        <div class="check-item triggered" id="chk_r4"><label><input type="checkbox" id="cb_r4" checked /><div><div>VIX &gt; 28、VIX/VXV &gt; 1.00 且 VVIX 拒绝跌回 110 下方</div><div class="check-desc">Vanna 螺旋持续强化，对冲工具维持挤兑状态</div></div></label><span class="status-pill pill-red" id="st_r4">指标已触发</span></div>
+      </div>
+
+      <div class="check-box heal">
+        <div style="font-size:13px;font-weight:700;color:var(--green);">● 止跌与 OPEX 重置确认项 (反向 Vanna 修复)</div>
+        <div class="check-item" id="chk_h1"><label><input type="checkbox" id="cb_h1" /><div><div>月度 OPEX 交割日落地，GEX 与 Net Delta 回拉</div><div class="check-desc">SPX GEX 收窄至 -30B 以上或 Net Delta 回升至零轴上方</div></div></label><span class="status-pill pill-green" id="st_h1">未满足</span></div>
+        <div class="check-item" id="chk_h2"><label><input type="checkbox" id="cb_h2" /><div><div>VVIX 率先跌回 110 红线下方 (尾部挤兑降温)</div><div class="check-desc">对 VIX 看涨期权的非理性抢筹退潮</div></div></label><span class="status-pill pill-green" id="st_h2">未满足</span></div>
+        <div class="check-item" id="chk_h3"><label><input type="checkbox" id="cb_h3" /><div><div>VIX/VXV 与 VIX9D/VIX 双双回落至 1.00 以下</div><div class="check-desc">波动率期限结构由 Backwardation 恢复至 Contango</div></div></label><span class="status-pill pill-green" id="st_h3">未满足</span></div>
+        <div class="check-item" id="chk_h4"><label><input type="checkbox" id="cb_h4" /><div><div>VIXEQ/VIX 在 1.70 上方企稳且 VIX &lt; 25</div><div class="check-desc">离散交易平仓止血，隐含相关性停止飙升</div></div></label><span class="status-pill pill-green" id="st_h4">未满足</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const DEFAULT_TECH = [
+  { sym: "AAPL", price: 242.0, pct: -0.56 },
+  { sym: "MSFT", price: 430.0, pct: -1.16 },
+  { sym: "NVDA", price: 146.0, pct: -2.06, focus: true },
+  { sym: "GOOGL", price: 193.1, pct: -0.96, focus: true },
+  { sym: "AMZN", price: 222.3, pct: -1.56 },
+  { sym: "META", price: 600.2, pct: -1.46 },
+  { sym: "TSLA", price: 399.6, pct: -2.86 },
+  { sym: "AVGO", price: 219.2, pct: -1.76 },
+  { sym: "TSM", price: 197.5, pct: -1.26 },
+  { sym: "AMD", price: 124.9, pct: -2.36 }
+];
+
+const SECTORS = [
+  { name: "科技 Technology", wt: "31.2%", items: ["NVDA", "MSFT", "AAPL", "AVGO"] },
+  { name: "通信服务 Comm Services", wt: "9.4%", items: ["GOOGL", "META"] },
+  { name: "金融 Financials", wt: "13.6%", items: [{ sym: "JPM", price: 239.4, pct: -0.79 }, { sym: "BRK.B", price: 455.8, pct: -0.09 }, { sym: "V", price: 313.9, pct: -0.49 }] },
+  { name: "可选消费 Consumer", wt: "10.8%", items: ["AMZN", "TSLA"] },
+  { name: "医疗健康 Healthcare", wt: "11.2%", items: [{ sym: "LLY", price: 788.1, pct: 0.72 }, { sym: "UNH", price: 513.8, pct: 0.52 }] },
+  { name: "能源 Energy", wt: "3.5%", items: [{ sym: "XOM", price: 110.0, pct: 1.01 }, { sym: "CVX", price: 146.8, pct: 0.61 }] }
+];
+
+let techData = JSON.parse(JSON.stringify(DEFAULT_TECH));
+let miniVixChart, termChart, pcChart;
+
+const SCENARIOS = {
+  current: { vixeq:1.60, dspx:37.2, nvda:146, vix:28.4, vvix:122, skew:141, ratio:1.05, r9d:1.03, pcs:0.72, pct:1.05, pci:1.15, gex:-100.5, agg:-7.3, delta:-110 },
+  s1: { vixeq:2.25, dspx:46.0, nvda:168, vix:14.2, vvix:88, skew:128, ratio:0.86, r9d:0.90, pcs:0.54, pct:0.84, pci:0.92, gex:65.0, agg:5.2, delta:75 },
+  s2: { vixeq:1.95, dspx:40.0, nvda:152, vix:19.8, vvix:104, skew:162, ratio:0.96, r9d:0.98, pcs:0.82, pct:1.02, pci:1.08, gex:-18.0, agg:-1.5, delta:-25 },
+  s3: { vixeq:1.40, dspx:29.5, nvda:130, vix:34.6, vvix:138, skew:155, ratio:1.14, r9d:1.12, pcs:0.92, pct:1.34, pci:1.42, gex:-122.0, agg:-9.1, delta:-138 },
+  s4: { vixeq:1.85, dspx:38.5, nvda:156, vix:21.5, vvix:98, skew:134, ratio:0.92, r9d:0.89, pcs:0.62, pct:0.94, pci:1.02, gex:12.0, agg:1.4, delta:40 }
+};
+
+function colorClass(pct) {
+  if (pct <= -2) return "bg-r3";
+  if (pct <= -1) return "bg-r2";
+  if (pct < -0.2) return "bg-r1";
+  if (pct <= 0.2) return "bg-n";
+  if (pct < 1) return "bg-g1";
+  if (pct < 2) return "bg-g2";
+  return "bg-g3";
+}
+
+function getStock(sym) {
+  return techData.find(x => x.sym === sym) || { sym, price: 0, pct: 0 };
+}
+
+function renderHeatmap() {
+  const wrap = document.getElementById("heatmapContainer");
+  wrap.innerHTML = SECTORS.map(sec => {
+    const tiles = sec.items.map(it => {
+      const d = typeof it === "string" ? getStock(it) : it;
+      const sign = d.pct > 0 ? "+" : "";
+      return `<div class="tile ${colorClass(d.pct)}" title="${d.sym}: $${d.price.toFixed(1)} (${sign}${d.pct.toFixed(2)}%)">
+        <div class="tile-top"><span>${d.sym}</span><span>${sign}${d.pct.toFixed(2)}%</span></div>
+        <div class="tile-bot"><span>$${d.price.toFixed(1)}</span></div>
+      </div>`;
+    }).join("");
+    return `<div class="sector-box"><div class="sector-head"><span>${sec.name}</span><span>${sec.wt}</span></div><div class="tiles">${tiles}</div></div>`;
+  }).join("");
+}
+
+function renderTechGrid() {
+  const wrap = document.getElementById("techGrid");
+  wrap.innerHTML = techData.map(s => {
+    const sign = s.pct > 0 ? "+" : "";
+    const pctColor = s.pct < 0 ? "var(--red)" : "var(--green)";
+    let cls = "pill-green", lbl = "正常";
+    if (s.pct <= -2.0) { cls = "pill-red"; lbl = "触发红线"; }
+    else if (s.pct <= -1.0) { cls = "pill-amber"; lbl = "警戒"; }
+    return `<div class="tech-card ${s.focus ? 'focus' : ''}">
+      <div class="tech-sym"><span>${s.sym}</span>${s.focus ? '<span class="focus-tag">焦点</span>' : ''}</div>
+      <div class="tech-price">$${s.price.toFixed(1)}</div>
+      <div class="tech-pct" style="color:${pctColor};">${sign}${s.pct.toFixed(2)}%</div>
+      <div class="tech-status ${cls}">${lbl}</div>
+    </div>`;
+  }).join("");
+}
+
+function setPill(id, text, type) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className = "status-pill " + (type === "red" ? "pill-red" : type === "amber" ? "pill-amber" : "pill-green");
+}
+
+function setDivBar(id, val, min, max) {
+  const el = document.getElementById(id);
+  const pct = Math.min(50, Math.abs(val) / max * 50);
+  if (val < 0) {
+    el.style.left = (50 - pct) + "%";
+    el.style.width = pct + "%";
+    el.style.background = "var(--red)";
+  } else {
+    el.style.left = "50%";
+    el.style.width = pct + "%";
+    el.style.background = "var(--green)";
+  }
+}
+
+function initCharts() {
+  const commonOpts = {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: { y: { min: 10, max: 45 } }
+  };
+  miniVixChart = new Chart(document.getElementById("miniVixChart"), {
+    type: "line",
+    data: {
+      labels: ["VIX9D", "VIX 30D", "VXV 3M"],
+      datasets: [
+        { label: "当前期限结构", data: [29.3, 28.4, 27.0], borderColor: "#dc2626", backgroundColor: "rgba(220,38,38,0.08)", fill: true, tension: 0.2, pointRadius: 4, pointBackgroundColor: "#fff", pointBorderWidth: 2 },
+        { label: "Vanna 阈值 (28.0)", data: [28, 28, 28], borderColor: "#94a3b8", borderDash: [5, 5], pointRadius: 0 }
+      ]
+    },
+    options: commonOpts
+  });
+  termChart = new Chart(document.getElementById("termChart"), {
+    type: "line",
+    data: {
+      labels: ["VIX9D (9天)", "VIX (30天基准)", "VXV (3个月)"],
+      datasets: [
+        { label: "当前期限结构", data: [29.3, 28.4, 27.0], borderColor: "#dc2626", backgroundColor: "rgba(220,38,38,0.10)", fill: true, tension: 0.2, pointRadius: 5, pointBackgroundColor: "#fff", pointBorderWidth: 2 },
+        { label: "Vanna 阈值 (28.0)", data: [28, 28, 28], borderColor: "#64748b", borderDash: [5, 5], pointRadius: 0 }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 10, max: 45 } } }
+  });
+  pcChart = new Chart(document.getElementById("pcChart"), {
+    type: "bar",
+    data: {
+      labels: ["个股 P/C", "全市场 P/C", "指数 P/C"],
+      datasets: [
+        { label: "当前数值", data: [0.72, 1.05, 1.15], backgroundColor: ["#64748b", "#ea580c", "#2563eb"], borderRadius: 4 },
+        { label: "红线阈值", data: [0.80, 1.25, 1.25], backgroundColor: "rgba(220,38,38,0.15)", borderColor: "#dc2626", borderWidth: 1.5, borderRadius: 4 }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 1.6 } } }
+  });
+}
+
+function onSlider() {
+  const vixeq = +in_vixeq.value, dspx = +in_dspx.value, nvda = +in_nvda.value;
+  const vix = +in_vix.value, vvix = +in_vvix.value, skew = +in_skew.value;
+  const ratio = +in_ratio.value, r9d = +in_r9d.value;
+  const pcs = +in_pcs.value, pct = +in_pct.value, pci = +in_pci.value;
+  const gex = +in_gex.value, agg = +in_agg.value, delta = +in_delta.value;
+
+  const vix9d = +(vix * r9d).toFixed(1);
+  const vxv = +(vix / ratio).toFixed(1);
+
+  v_vixeq.textContent = vixeq.toFixed(2) + "x"; setPill("s_vixeq", vixeq < 2 ? "触发红线" : "正常", vixeq < 2 ? "red" : "green");
+  v_dspx.textContent = dspx.toFixed(1); setPill("s_dspx", dspx < 35 ? "触发红线" : dspx < 42 ? "警戒" : "正常", dspx < 35 ? "red" : dspx < 42 ? "amber" : "green");
+  v_nvda.textContent = "$" + nvda.toFixed(1); setPill("s_nvda", nvda < 150 ? "触发红线" : nvda < 158 ? "警戒" : "正常", nvda < 150 ? "red" : nvda < 158 ? "amber" : "green");
+  v_vix.textContent = vix.toFixed(1); setPill("s_vix", vix > 28 ? "触发红线" : vix > 20 ? "警戒" : "正常", vix > 28 ? "red" : vix > 20 ? "amber" : "green");
+  v_vvix.textContent = vvix.toFixed(1); setPill("s_vvix", vvix > 110 ? "触发红线" : vvix > 98 ? "警戒" : "正常", vvix > 110 ? "red" : vvix > 98 ? "amber" : "green");
+  v_skew.textContent = skew.toFixed(1); setPill("s_skew", skew >= 150 ? "触发红线" : skew >= 140 ? "警戒" : "正常", skew >= 150 ? "red" : skew >= 140 ? "amber" : "green");
+  v_ratio.textContent = ratio.toFixed(2) + "x"; setPill("s_ratio", ratio > 1 ? "触发红线" : "正常", ratio > 1 ? "red" : "green");
+  v_r9d.textContent = r9d.toFixed(2) + "x"; setPill("s_r9d", r9d > 1 ? "触发红线" : "正常", r9d > 1 ? "red" : "green");
+  v_pcs.textContent = pcs.toFixed(2); setPill("s_pcs", pcs > 0.8 ? "触发红线" : pcs > 0.65 ? "警戒" : "正常", pcs > 0.8 ? "red" : pcs > 0.65 ? "amber" : "green");
+  v_pct.textContent = pct.toFixed(2); setPill("s_pct", pct > 1.25 ? "触发红线" : pct > 1.0 ? "警戒" : "正常", pct > 1.25 ? "red" : pct > 1.0 ? "amber" : "green");
+  v_pci.textContent = pci.toFixed(2); setPill("s_pci", pci > 1.25 ? "触发红线" : pci > 1.05 ? "警戒" : "正常", pci > 1.25 ? "red" : pci > 1.05 ? "amber" : "green");
+  v_gex.textContent = gex.toFixed(1); setPill("s_gex", gex < -50 ? "触发红线" : gex < 0 ? "警戒" : "正常", gex < -50 ? "red" : gex < 0 ? "amber" : "green");
+  v_agg.textContent = agg.toFixed(1); setPill("s_agg", agg < -5 ? "触发红线" : agg < 0 ? "警戒" : "正常", agg < -5 ? "red" : agg < 0 ? "amber" : "green");
+  v_delta.textContent = delta; setPill("s_delta", delta < -60 ? "触发红线" : delta < 0 ? "警戒" : "正常", delta < -60 ? "red" : delta < 0 ? "amber" : "green");
+
+  topVix.textContent = vix.toFixed(1);
+  topVix9d.textContent = vix9d.toFixed(1);
+  topVxv.textContent = vxv.toFixed(1);
+  topVvix.textContent = vvix.toFixed(1);
+  setPill("topVixStatus", vix > 28 ? "破红线" : vix > 20 ? "偏高" : "稳态", vix > 28 ? "red" : vix > 20 ? "amber" : "green");
+  setPill("termBadge", ratio > 1 ? `${ratio.toFixed(2)}x Backwardation 倒挂` : `${ratio.toFixed(2)}x Contango 正常`, ratio > 1 ? "red" : "green");
+  setPill("curveBadge", ratio > 1 ? "Backwardation 倒挂" : "Contango 正常", ratio > 1 ? "red" : "green");
+
+  dispAggGamma.textContent = `$${agg.toFixed(1)} B`;
+  dispGex.textContent = `$${gex.toFixed(1)} B`;
+  dispDelta.textContent = delta;
+  gammaBuffer.textContent = (agg + 8.6 >= 0 ? "+" : "") + `$${(agg + 8.6).toFixed(1)} B`;
+  setDivBar("barAggGamma", agg, -10, 10);
+  setDivBar("barGex", gex, -130, 130);
+  setDivBar("barDelta", delta, -150, 150);
+  setPill("gexBadge", gex < 0 ? "负 Gamma 加速区" : "正 Gamma 缓冲区", gex < 0 ? "red" : "green");
+
+  miniVixChart.data.datasets[0].data = [vix9d, vix, vxv]; miniVixChart.update();
+  termChart.data.datasets[0].data = [vix9d, vix, vxv]; termChart.update();
+  pcChart.data.datasets[0].data = [pcs, pct, pci]; pcChart.update();
+
+  // Stress Score
+  let score = 0;
+  if (vix > 28) score += 20; else if (vix > 20) score += 10;
+  if (vvix > 110) score += 15;
+  if (ratio > 1) score += 15;
+  if (gex < -50) score += 15; else if (gex < 0) score += 8;
+  if (agg < -5) score += 10;
+  if (pcs > 0.8) score += 8;
+  if (pct > 1.25) score += 8;
+  if (pci > 1.25) score += 9;
+  score = Math.min(100, Math.max(5, score));
+  stressScore.textContent = score;
+  stressFill.style.width = score + "%";
+
+  if (score >= 70) regimeText.textContent = "● 阶段三：负反馈翻转与 Vanna 踩踏加速期";
+  else if (score >= 40) regimeText.textContent = "● 阶段二：偏度升水与个股预警期";
+  else regimeText.textContent = "● 阶段一：离散繁荣与正 Gamma 稳态期";
+
+  // Checklist Auto Highlight
+  const r = [pcs > 0.8 && pct > 1.25, pci > 1.25, agg <= -8.6, vix > 28 && ratio > 1 && vvix > 110];
+  const h = [gex > -30 || delta > 0, vvix < 110, ratio < 1 && r9d < 1, vixeq >= 1.7 && vix < 25];
+  let rc = 0, hc = 0;
+  r.forEach((ok, i) => {
+    const idx = i + 1; if (ok) rc++;
+    document.getElementById("cb_r" + idx).checked = ok;
+    document.getElementById("chk_r" + idx).classList.toggle("triggered", ok);
+    setPill("st_r" + idx, ok ? "指标已触发" : "未触发", ok ? "red" : "amber");
+  });
+  h.forEach((ok, i) => {
+    const idx = i + 1; if (ok) hc++;
+    document.getElementById("cb_h" + idx).checked = ok;
+    setPill("st_h" + idx, ok ? "条件已满足" : "未满足", "green");
+  });
+  riskCount.textContent = `风险触发: ${rc}/4`;
+  healCount.textContent = `修复触发: ${hc}/4`;
+}
+
+function applyScenario(key, btn) {
+  document.querySelectorAll(".btn-group .btn").forEach(b => b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+  const s = SCENARIOS[key];
+  Object.keys(s).forEach(k => { const el = document.getElementById("in_" + k); if (el) el.value = s[k]; });
+  onSlider();
+}
+
+function resetData() { applyScenario("current", document.querySelector(".btn-group .btn")); }
+
+async function loadLiveData() {
+  try {
+    const res = await fetch("./data.json?t=" + Date.now());
+    if (!res.ok) return;
+    const json = await res.json();
+    if (!json.quotes) return;
+    techData = techData.map(item => {
+      const q = json.quotes[item.sym];
+      return q ? { ...item, price: q.price, pct: q.pct } : item;
+    });
+    if (json.quotes["^VIX"]) in_vix.value = json.quotes["^VIX"].price;
+    if (json.quotes["^VVIX"]) in_vvix.value = json.quotes["^VVIX"].price;
+    if (json.quotes["NVDA"]) in_nvda.value = json.quotes["NVDA"].price;
+    if (json.quotes["^VIX"] && json.quotes["^VXV"]) {
+      in_ratio.value = (json.quotes["^VIX"].price / json.quotes["^VXV"].price).toFixed(2);
+    }
+    if (json.quotes["^VIX9D"] && json.quotes["^VIX"]) {
+      in_r9d.value = (json.quotes["^VIX9D"].price / json.quotes["^VIX"].price).toFixed(2);
+    }
+    document.getElementById("dataSourceBadge").textContent = "● 已同步 GitHub data.json";
+    document.getElementById("updatedAt").textContent = "最近自动更新：" + json.updated_at;
+    renderHeatmap();
+    renderTechGrid();
+    onSlider();
+  } catch (e) {
+    console.log("未检测到 data.json，使用默认模拟数据");
+  }
+}
+
+initCharts();
+renderHeatmap();
+renderTechGrid();
+onSlider();
+loadLiveData();
+</script>
+</body>
+</html>
