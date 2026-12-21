@@ -1,0 +1,148 @@
+{
+  "updated_at": "2026-12-21 18:30 UTC",
+  "quotes": {
+    "AAPL": {
+      "price": 242.0,
+      "pct": -0.56
+    },
+    "MSFT": {
+      "price": 430.0,
+      "pct": -1.16
+    },
+    "NVDA": {
+      "price": 146.0,
+      "pct": -2.06
+    },
+    "GOOGL": {
+      "price": 193.1,
+      "pct": -0.96
+    },
+    "AMZN": {
+      "price": 222.3,
+      "pct": -1.56
+    },
+    "META": {
+      "price": 600.2,
+      "pct": -1.46
+    },
+    "TSLA": {
+      "price": 399.6,
+      "pct": -2.86
+    },
+    "AVGO": {
+      "price": 219.2,
+      "pct": -1.76
+    },
+    "TSM": {
+      "price": 197.5,
+      "pct": -1.26
+    },
+    "AMD": {
+      "price": 124.9,
+      "pct": -2.36
+    },
+    "MU": {
+      "price": 102.4,
+      "pct": -1.8
+    },
+    "SOXL": {
+      "price": 29.8,
+      "pct": -3.2
+    },
+    "SPCX": {
+      "price": 15.2,
+      "pct": 0.15
+    },
+    "ANT": {
+      "price": 12.6,
+      "pct": 0.4
+    },
+    "QQQ": {
+      "price": 518.5,
+      "pct": -0.95
+    },
+    "GLD": {
+      "price": 245.2,
+      "pct": 0.45
+    },
+    "JPM": {
+      "price": 239.4,
+      "pct": -0.79
+    },
+    "BRK-B": {
+      "price": 455.8,
+      "pct": -0.09
+    },
+    "V": {
+      "price": 313.9,
+      "pct": -0.49
+    },
+    "LLY": {
+      "price": 788.1,
+      "pct": 0.72
+    },
+    "UNH": {
+      "price": 513.8,
+      "pct": 0.52
+    },
+    "XOM": {
+      "price": 110.0,
+      "pct": 1.01
+    },
+    "CVX": {
+      "price": 146.8,
+      "pct": 0.61
+    },
+    "^GSPC": {
+      "price": 6020.0,
+      "pct": -0.45
+    },
+    "^TNX": {
+      "price": 4.52,
+      "pct": 0.65
+    },
+    "^IRX": {
+      "price": 4.21,
+      "pct": 0.12
+    },
+    "SHY": {
+      "price": 81.9,
+      "pct": -0.05
+    },
+    "^VIX": {
+      "price": 17.8,
+      "pct": 2.3
+    },
+    "^VIX9D": {
+      "price": 15.8,
+      "pct": 1.9
+    },
+    "^VIX3M": {
+      "price": 17.0,
+      "pct": 1.15
+    },
+    "^VXV": {
+      "price": 17.0,
+      "pct": 1.15
+    },
+    "^VVIX": {
+      "price": 89.0,
+      "pct": 1.4
+    },
+    "^SKEW": {
+      "price": 141.0,
+      "pct": 0.35
+    }
+  },
+  "metrics": {
+    "vix_zscore": 0.8,
+    "tech_below_ma20": 3,
+    "cor1m": 24.0,
+    "dspx": 37.2,
+    "dspx_vix_ratio": 2.09,
+    "spx_net_gex_b": -18.5,
+    "spx_gamma_flip": 6070.0,
+    "spx_gamma_flip_dist_pct": -0.82,
+    "gex_source": "Initial Schema Seed (Run workflow to fetch live)"
+  }
+}
