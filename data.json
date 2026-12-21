@@ -1,141 +1,141 @@
 {
-  "updated_at": "2026-12-21 18:58 UTC",
+  "updated_at": "2026-12-21 19:05 UTC",
   "quotes": {
     "AAPL": {
-      "price": 341.1,
-      "pct": 0.99
+      "price": 341.14,
+      "pct": 1.0
     },
     "MSFT": {
-      "price": 459.61,
-      "pct": 1.65
+      "price": 459.84,
+      "pct": 1.7
     },
     "NVDA": {
-      "price": 141.5,
-      "pct": 0.2
+      "price": 141.2,
+      "pct": -0.02
     },
     "GOOGL": {
-      "price": 289.74,
-      "pct": 2.57
+      "price": 289.49,
+      "pct": 2.48
     },
     "AMZN": {
-      "price": 268.36,
-      "pct": 1.51
+      "price": 268.39,
+      "pct": 1.52
     },
     "META": {
       "price": 723.61,
       "pct": 1.56
     },
     "TSLA": {
-      "price": 393.7,
-      "pct": 0.09
-    },
-    "AVGO": {
-      "price": 395.7,
-      "pct": 1.19
-    },
-    "TSM": {
-      "price": 355.54,
-      "pct": 0.13
-    },
-    "AMD": {
-      "price": 499.27,
-      "pct": -2.65
-    },
-    "MU": {
-      "price": 793.45,
-      "pct": -1.6
-    },
-    "SOXL": {
-      "price": 42.52,
-      "pct": -6.08
-    },
-    "SPCX": {
-      "price": 151.96,
-      "pct": -1.32
-    },
-    "ANT": {
-      "price": 144.26,
-      "pct": -6.97
-    },
-    "QQQ": {
-      "price": 676.06,
-      "pct": -0.27
-    },
-    "GLD": {
-      "price": 331.49,
-      "pct": -0.75
-    },
-    "JPM": {
-      "price": 305.92,
-      "pct": 0.56
-    },
-    "BRK-B": {
-      "price": 576.57,
+      "price": 393.6,
       "pct": 0.07
     },
+    "AVGO": {
+      "price": 395.17,
+      "pct": 1.05
+    },
+    "TSM": {
+      "price": 355.49,
+      "pct": 0.12
+    },
+    "AMD": {
+      "price": 498.95,
+      "pct": -2.71
+    },
+    "MU": {
+      "price": 790.75,
+      "pct": -1.94
+    },
+    "SOXL": {
+      "price": 42.31,
+      "pct": -6.54
+    },
+    "SPCX": {
+      "price": 152.09,
+      "pct": -1.24
+    },
+    "ANT": {
+      "price": 144.18,
+      "pct": -7.02
+    },
+    "QQQ": {
+      "price": 675.78,
+      "pct": -0.31
+    },
+    "GLD": {
+      "price": 331.4,
+      "pct": -0.78
+    },
+    "JPM": {
+      "price": 305.49,
+      "pct": 0.41
+    },
+    "BRK-B": {
+      "price": 576.51,
+      "pct": 0.06
+    },
     "V": {
-      "price": 432.12,
-      "pct": 0.91
+      "price": 432.3,
+      "pct": 0.96
     },
     "LLY": {
-      "price": 1304.14,
-      "pct": -0.83
+      "price": 1305.35,
+      "pct": -0.73
     },
     "UNH": {
-      "price": 346.15,
-      "pct": -0.33
+      "price": 345.81,
+      "pct": -0.42
     },
     "XOM": {
-      "price": 155.85,
-      "pct": 1.0
+      "price": 155.95,
+      "pct": 1.06
     },
     "CVX": {
-      "price": 204.0,
-      "pct": 1.71
+      "price": 203.94,
+      "pct": 1.68
     },
     "^GSPC": {
-      "price": 7338.05,
-      "pct": 0.5
+      "price": 7334.14,
+      "pct": 0.45
     },
     "^TNX": {
-      "price": 5.02,
-      "pct": 0.74
+      "price": 5.01,
+      "pct": 0.68
     },
     "^IRX": {
       "price": 4.3,
       "pct": 0.3
     },
     "SHY": {
-      "price": 81.06,
-      "pct": -0.06
+      "price": 81.05,
+      "pct": -0.07
     },
     "^VIX": {
-      "price": 17.12,
-      "pct": -1.55
+      "price": 17.09,
+      "pct": -1.73
     },
     "^VIX9D": {
       "price": 14.86,
       "pct": 3.99
     },
     "^VIX3M": {
-      "price": 19.91,
-      "pct": -1.87
+      "price": 19.88,
+      "pct": -2.02
     },
     "^VVIX": {
-      "price": 88.85,
-      "pct": 1.45
+      "price": 88.78,
+      "pct": 1.37
     },
     "^SKEW": {
       "price": 147.39,
       "pct": 4.52
     },
     "^VXV": {
-      "price": 19.91,
-      "pct": -1.87
+      "price": 19.88,
+      "pct": -2.02
     }
   },
   "metrics": {
-    "vix_zscore": -0.74,
+    "vix_zscore": -0.75,
     "tech_below_ma20": 2,
     "cor1m": 12.7,
     "dspx": 35.29,
