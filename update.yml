@@ -1,0 +1,46 @@
+name: Update Market Data
+
+on:
+  schedule:
+    # 覆盖美股夏令时与冬令时常规盘 (UTC 13:20 - 21:20，周一至周五)
+    - cron: '20,30,40,50 13 * * 1-5'
+    - cron: '*/10 14-20 * * 1-5'
+    - cron: '5,20 21 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-market-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install --upgrade yfinance pandas requests
+
+      - name: Fetch latest market data
+        run: python update_data.py
+
+      - name: Commit and push data.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data.json
+          if git diff --staged --quiet; then
+            echo "No changes in data.json"
+          else
+            git commit -m "Auto update market data"
+            git push
+          fi
