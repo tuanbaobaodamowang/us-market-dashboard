@@ -32,7 +32,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install --upgrade yfinance pandas requests
+        run: pip install yfinance pandas requests
 
       - name: Fetch latest market data
         run: python update_data.py
@@ -41,13 +41,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data.json history.json
+          if [ -f data.json ]; then git add data.json; fi
+          if [ -f history.json ]; then git add history.json; fi
           if git diff --staged --quiet; then
-            echo "No changes in data.json or history.json"
+            echo "No changes to commit"
           else
             git commit -m "Auto update market data"
             git push
           fi
-```[cite: 26]
-
-覆盖后去 **Actions → Update Market Data** 点一次 **Run workflow** 即可验证运行。
