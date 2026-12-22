@@ -350,4 +350,10 @@ def main():
         "quotes": quotes,
         "metrics": metrics
     }
-    with
+    with open("data.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, ensure_ascii=False, indent=2)
+    print(f"[DONE] Saved data.json with {len(quotes)} quotes and {len(metrics)} metrics.")
+
+
+if __name__ == "__main__":
+    main()
