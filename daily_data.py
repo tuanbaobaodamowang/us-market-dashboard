@@ -17,6 +17,7 @@ NYSE = xcals.get_calendar("XNYS")
 # Allow for the options session and delayed publication. Stop before overnight trading.
 CLOSE_BUFFER = timedelta(minutes=90)
 HISTORY_FILE = Path("history.json")
+GEX_REFERENCE_URL = "https://squeezemetrics.com/monitor/static/DIX.csv"
 PC_NAMES = {
     "EQUITY PUT/CALL RATIO": "pc_equity",
     "TOTAL PUT/CALL RATIO": "pc_total",
@@ -52,6 +53,49 @@ def number(value):
     except (ValueError, TypeError, OverflowError):
         return None
     return value if math.isfinite(value) else None
+
+
+def parse_gex_reference(text, days):
+    """Rank the provider's own latest observation. Never combine it with local SPX GEX."""
+    expected = set(days)
+    if len(days) != 252 or len(expected) != 252 or days != sorted(days):
+        raise ValueError("Expected 252 distinct ordered sessions")
+    values = {}
+    for row in csv.DictReader(text.lstrip("\ufeff").splitlines(), strict=True):
+        stamp = row.get("date")
+        if stamp not in expected:
+            continue
+        value = number(row.get("gex"))
+        if value is None or stamp in values:
+            raise ValueError(f"Missing or duplicate reference value for {stamp}")
+        values[stamp] = value
+    if len(values) != len(days):
+        raise ValueError(f"Only {len(values)}/252 matched sessions through {days[-1]}")
+    rank = sum(value <= values[days[-1]] for value in values.values())
+    return {"source": "SqueezeMetrics", "start": days[0], "as_of": days[-1],
+            "sessions": len(days), "rank": rank, "percentile": round(100 * rank / len(days), 2)}
+
+
+def gex_reference(days, snapshot=Path("data.json")):
+    """Reuse only the current summary across scheduled runs. Never archive source rows."""
+    if snapshot.exists():
+        try:
+            cached = json.loads(snapshot.read_text(encoding="utf-8"))["metrics"]["gex_reference"]
+            rank = cached["rank"]
+            if (cached["source"] == "SqueezeMetrics" and cached["as_of"] == days[-1]
+                    and cached["start"] == days[0] and cached["sessions"] == len(days) == 252
+                    and type(rank) is int and 1 <= rank <= 252
+                    and cached["percentile"] == round(100 * rank / 252, 2)):
+                return cached
+        except (OSError, ValueError, TypeError, KeyError):
+            pass  # A missing or unreadable optional cache is a cache miss.
+    try:
+        response = requests.get(GEX_REFERENCE_URL, timeout=15)
+        response.raise_for_status()
+        return parse_gex_reference(response.content.decode("utf-8-sig"), days)
+    except (requests.RequestException, ValueError, csv.Error) as exc:
+        print(f"[WARN] SqueezeMetrics reference unavailable: {exc}")
+        return None
 
 
 def get_cboe(url, **kwargs):

@@ -92,6 +92,54 @@ class ProviderTests(unittest.TestCase):
         self.assertFalse(update.compute_spx_gex_from_cboe(now, "2026-12-22"))
 
 
+class ReferenceTests(unittest.TestCase):
+    def setUp(self):
+        self.days, _ = session("2026-12-22T13:00+00:00")
+        self.rows = [f"{d},{i - 100}" for i, d in enumerate(self.days[:-1])]
+        self.rows.append(f"{self.days[-1]},14.5")
+
+    def parse(self, rows):
+        return daily.parse_gex_reference("date,gex\n" + "\n".join(rows), self.days)
+
+    def test_rank_by_session_not_csv_position(self):
+        result = self.parse(["2026-12-22,-1000", *reversed(self.rows), "2025-01-02,500"])
+        self.assertEqual(result, {"source": "SqueezeMetrics", "start": self.days[0],
+                                  "as_of": self.days[-1], "sessions": 252,
+                                  "rank": 116, "percentile": 46.03})
+        self.assertEqual(self.parse(self.rows[:-1] + [f"{self.days[-1]},0"])["rank"], 102)
+
+    def test_no_shortcuts_for_stale_duplicate_or_invalid_rows(self):
+        for rows in [self.rows[:-1], self.rows[1:] + [self.rows[1]],
+                     self.rows + [self.rows[-1]],
+                     self.rows[1:] + [f"{self.days[0]},NaN"],
+                     self.rows[1:] + [f"{self.days[0]},inf"],
+                     self.rows[1:] + [f"{self.days[0]},"]]:
+            with self.assertRaises(ValueError):
+                self.parse(rows)
+
+    @patch("daily_data.requests.get")
+    def test_reuse_only_for_same_source_and_window(self, get):
+        result = self.parse(self.rows)
+        with tempfile.TemporaryDirectory() as folder:
+            snapshot = Path(folder) / "data.json"
+            daily.write_json(snapshot, {"metrics": {"gex_reference": result}})
+            self.assertEqual(daily.gex_reference(self.days, snapshot), result)
+            get.assert_not_called()
+            future, _ = session("2026-12-22T23:00+00:00")
+            get.return_value.content = ("date,gex\n" + "\n".join(self.rows)).encode()
+            self.assertIsNone(daily.gex_reference(future, snapshot))
+            get.assert_called_once()
+            daily.write_json(snapshot, {"metrics": {"gex_reference": dict(result, source="SPY")}})
+            self.assertEqual(daily.gex_reference(self.days, snapshot), result)
+            self.assertEqual(get.call_count, 2)
+
+    @patch("daily_data.requests.get", side_effect=daily.requests.Timeout("test"))
+    def test_outage_is_optional_and_does_not_relabel_old_values(self, get):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(daily.gex_reference(self.days, Path(folder) / "no-snapshot.json"))
+            get.assert_called_once()
+
+
 class WindowTests(unittest.TestCase):
     def setUp(self):
         self.days, self.close = session("2026-12-22T23:00+00:00")
@@ -165,6 +213,7 @@ class WindowTests(unittest.TestCase):
               patch.object(update, "load_history", return_value=self.hist),
               patch.object(update, "fetch_index", return_value=None),
               patch.object(update, "fetch_treasury", return_value={}),
+              patch.object(update, "gex_reference", return_value={"percentile": 46.03}) as reference,
               patch.object(update, "compute_spx_gex_from_cboe", return_value=gex),
               patch.object(update, "write_json") as write):
             clock.now.return_value = self.close - timedelta(hours=1)
@@ -172,11 +221,22 @@ class WindowTests(unittest.TestCase):
             write.assert_called_once()
             self.assertEqual(write.call_args.args[0], Path("data.json"))
             self.assertEqual(write.call_args.args[1]["metrics"]["daily_as_of"], self.days[-2])
+            metrics = write.call_args.args[1]["metrics"]
+            self.assertEqual(metrics["gex_reference"]["percentile"], 46.03)
+            self.assertNotIn("spx_gex_pct_1y", metrics)
             self.assertEqual(self.hist["gex"], [])
             clock.now.return_value = self.close + timedelta(hours=2)
             update.main()
             self.assertEqual(write.call_args, call(daily.HISTORY_FILE, self.hist))
             self.assertEqual(self.hist["gex"], [{"date": self.days[-1], "val": -3.5}])
+            self.assertNotIn("gex_reference", self.hist)
+            reference.reset_mock()
+            self.hist["gex"] = [{"date": d, "val": i} for i, d in enumerate(self.days)]
+            update.main()
+            reference.assert_not_called()
+            metrics = write.call_args_list[-2].args[1]["metrics"]
+            self.assertNotIn("gex_reference", metrics)
+            self.assertEqual(metrics["spx_gex_pct_1y"], 100)
 
 
 if __name__ == "__main__":

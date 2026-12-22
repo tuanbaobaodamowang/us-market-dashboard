@@ -84,6 +84,29 @@ def run(browser):
     scenario(0)
     assert content("v_cor1m") == "12.38"
 
+    ref = {"source": "SqueezeMetrics", "start": "2025-12-19", "as_of": "2026-12-21",
+           "rank": 116, "sessions": 252, "percentile": 46.03}
+    warming = dict(DATA["metrics"], gex_history_days=3, gex_reference=ref)
+    reset(dict(DATA, metrics=warming))
+    assert content("referenceValue") == "46.03%" and "252" in content("referencePanel")
+    assert content("stressScore") == "--" and content("dispGexPct") == "--"
+    assert content("st_r3") == "缺数据" and "3/252" in content("gexSamples")
+    page.locator("#simulateReference").click()
+    assert "模拟" in content("dataSourceBadge") and "SqueezeMetrics" in content("gexSourceTag")
+    assert content("stressScore") != "--" and content("dispGexPct") == "46.03%"
+    scenario(0)
+    assert content("dispGexPct") == "--" and content("stressScore") == "--"
+    reset(dict(DATA, metrics=dict(warming, spx_gamma_flip_dist_pct=None)))
+    page.locator("#simulateReference").click()
+    assert content("stressScore") == "--" and "Gamma Flip" in content("regimeText")
+    scenario(0)
+    for bad in (None, dict(ref, as_of="2026-12-18"), dict(ref, rank=123), dict(ref, sessions=251)):
+        reset(dict(DATA, metrics=dict(warming, gex_reference=bad)))
+        assert content("referenceValue") == "--"
+        assert page.locator("#simulateReference").is_hidden()
+    reset(dict(DATA, metrics=dict(DATA["metrics"], gex_reference=ref)))
+    assert page.locator("#referencePanel").is_hidden() and content("dispGexPct") == "65%"
+
     scenario(3)
     incomplete = {"schema_version": 2, "quotes": {"^VIX": QUOTE},
                   "metrics": {"vix_zscore": 4, "vix_history_days": 59,

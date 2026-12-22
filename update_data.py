@@ -9,7 +9,7 @@ import yfinance as yf
 
 from daily_data import (
     HISTORY_FILE, NY, daily_metrics, fetch_index, fetch_treasury, get_cboe,
-    load_history, number, session_window, write_json,
+    gex_reference, load_history, number, session_window, write_json,
 )
 
 EQUITY_TICKERS = [
@@ -175,6 +175,8 @@ def main():
     gex = compute_spx_gex_from_cboe(now, days[-1])
     metrics.update(gex or compute_gex_fallback_spy_yf(now))
     metrics.update(daily_metrics(hist, days, capture_close, gex))
+    if metrics["gex_history_days"] < 252:
+        metrics["gex_reference"] = gex_reference(days)
 
     output = {
         "schema_version": 2,
