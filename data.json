@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-22 13:16 SGT",
+  "updated_at": "2026-12-22 14:59 SGT",
   "quotes": {
     "AAPL": {
       "price": 342.01,
@@ -137,12 +137,11 @@
   "metrics": {
     "vix_zscore": -0.77,
     "tech_below_ma20": 2,
-    "cor1m": 12.38,
-    "dspx": 34.43,
-    "dspx_vix_ratio": 2.03,
-    "spx_net_gex_b": 20.1,
-    "gex_source": "CBOE Delayed Option Chain",
-    "spx_gamma_flip": 7700.0,
-    "spx_gamma_flip_dist_pct": -4.56
+    "spx_net_gex_b": 0.01,
+    "gex_source": "SPY Option Chain (yfinance Fallback)",
+    "spx_gamma_flip": 7384.5,
+    "spx_gamma_flip_dist_pct": -0.48,
+    "pc_equity_5dma": 0.62,
+    "pc_total_5dma": 0.69
   }
 }
