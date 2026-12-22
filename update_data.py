@@ -160,7 +160,7 @@ def compute_gex_fallback_spy_yf(spx_spot=None):
         if hist.empty:
             return {}
         spot = float(hist["Close"].iloc[-1])
-        exps = spy.options[:6]  # 取最近 6 个到期日
+        exps = spy.options[:6]
         if not exps:
             return {}
 
@@ -312,4 +312,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-```[cite: 25]
