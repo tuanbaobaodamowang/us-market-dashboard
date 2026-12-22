@@ -1,7 +1,7 @@
 import json
 import os
 import traceback
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import pandas as pd
 import requests
 import yfinance as yf
@@ -301,7 +301,7 @@ def main():
     save_history(hist)
 
     output = {
-        "updated_at": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+    "updated_at": (now_utc + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M SGT"),
         "quotes": quotes,
         "metrics": metrics
     }
