@@ -1,12 +1,17 @@
-import json
-import os
-import traceback
+import math
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from statistics import mean, stdev
+
 import pandas as pd
 import requests
 import yfinance as yf
 
-# 1) 核心标的池：科技龙头 + 新增(MU/SOXL/SPCX/ANT/GLD/QQQ/国债10Y&短端) + 板块权重股 + 波动率指数
+from daily_data import (
+    HISTORY_FILE, NY, daily_metrics, fetch_index, fetch_treasury, get_cboe,
+    load_history, number, session_window, write_json,
+)
+
 EQUITY_TICKERS = [
     "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "AVGO", "TSM", "AMD",
     "MU", "SOXL", "SPCX", "ANT", "QQQ", "GLD",
@@ -16,343 +21,173 @@ EQUITY_TICKERS = [
 VOL_TICKERS = ["^VIX", "^VIX9D", "^VIX3M", "^VVIX", "^SKEW"]
 ALL_TICKERS = EQUITY_TICKERS + VOL_TICKERS
 LEADERS_10 = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "AVGO", "TSM", "AMD"]
-HISTORY_FILE = "history.json"
-
-HTTP_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept": "application/json,text/csv,text/plain,*/*",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Referer": "[https://www.cboe.com/](https://www.cboe.com/)",
-}
+SPX_URL = "https://cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json"
 
 
-def load_history():
-    if os.path.exists(HISTORY_FILE):
-        try:
-            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"[WARN] Failed to load {HISTORY_FILE}: {e}")
-    return {"gex": [], "pc_equity": [], "pc_total": [], "pc_index": []}
+def net_gex(spot, options):
+    """Call-positive/put-negative approximation, not actual dealer inventory."""
+    by_strike = {}
+    for opt in options:
+        sym = opt.get("option") or ""
+        oi = number(opt.get("open_interest"))
+        gamma = number(opt.get("gamma"))
+        if len(sym) < 9 or sym[-9] not in "CP" or not sym[-8:].isdigit():
+            continue
+        strike = int(sym[-8:]) / 1000
+        if not (oi and oi > 0 and gamma and gamma > 0 and spot * 0.75 <= strike <= spot * 1.25):
+            continue
+        exposure = oi * gamma * 100 * spot ** 2 * 0.01
+        by_strike[strike] = by_strike.get(strike, 0) + (exposure if sym[-9] == "C" else -exposure)
+    if not by_strike:
+        return {}
+
+    cumulative = 0
+    crossings = []
+    for strike in sorted(by_strike):
+        previous = cumulative
+        cumulative += by_strike[strike]
+        if previous < 0 <= cumulative or previous > 0 >= cumulative:
+            crossings.append(strike)
+    result = {"spx_net_gex_b": round(cumulative / 1e9, 2), "gex_source": "Cboe SPX 延迟期权链"}
+    if crossings:
+        flip = min(crossings, key=lambda price: abs(price - spot))
+        result["spx_gamma_flip"] = round(flip, 1)
+        result["spx_gamma_flip_dist_pct"] = round((spot - flip) / flip * 100, 2)
+    return result
 
 
-def save_history(hist):
-    for k in ["gex", "pc_equity", "pc_total", "pc_index"]:
-        hist[k] = hist.get(k, [])[-252:]
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(hist, f, ensure_ascii=False, indent=2)
-
-
-def upsert_daily(series_list, date_str, val):
-    if val is None:
-        return series_list
-    for item in series_list:
-        if item["date"] == date_str:
-            item["val"] = val
-            return series_list
-    series_list.append({"date": date_str, "val": val})
-    series_list.sort(key=lambda x: x["date"])
-    return series_list
-
-
-def fetch_cboe_csv_latest(url: str, label: str = ""):
+def compute_spx_gex_from_cboe(now, last_completed):
     try:
-        resp = requests.get(url, timeout=15, headers=HTTP_HEADERS)
-        resp.raise_for_status()
-        lines = [ln.strip() for ln in resp.text.splitlines() if ln.strip()]
-        if len(lines) < 2:
-            print(f"[WARN] CBOE CSV {label} returned <2 lines")
-            return None
-        last_parts = lines[-1].split(",")
-        val = float(last_parts[-1])
-        print(f"[OK] CBOE CSV {label}: {val} (from {last_parts[0]})")
-        return val
-    except Exception as e:
-        print(f"[ERROR] CBOE CSV {label} ({url}) failed: {e}")
-        return None
-
-
-def fetch_pc_ratios_from_chains():
-    """绕过 CBOE 403 CSV，直接用已通的 CBOE _SPX.json + yfinance 期权链估算 P/C"""
-    res = {}
-
-    # 1) 指数 P/C：从 CBOE 延迟 SPX 期权链按成交量计算
-    try:
-        url = "[https://cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json](https://cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json)"
-        resp = requests.get(url, timeout=25, headers=HTTP_HEADERS)
-        resp.raise_for_status()
-        options = resp.json().get("data", {}).get("options", [])
-        call_vol = 0.0
-        put_vol = 0.0
-        for opt in options:
-            sym = opt.get("option", "")
-            vol = opt.get("volume") or 0
-            if vol <= 0 or len(sym) < 9:
-                continue
-            if sym[-9] == "C":
-                call_vol += vol
-            elif sym[-9] == "P":
-                put_vol += vol
-        if call_vol > 0:
-            res["pc_index"] = round(put_vol / call_vol, 3)
-            print(f"[OK] SPX Index P/C (volume): {res['pc_index']}")
-    except Exception as e:
-        print(f"[ERROR] SPX P/C calc failed: {e}")
-
-    # 2) 全市场 P/C 代理：SPY 最近 3 个到期日成交量比
-    try:
-        spy = yf.Ticker("SPY")
-        call_vol, put_vol = 0.0, 0.0
-        for exp in spy.options[:3]:
-            ch = spy.option_chain(exp)
-            call_vol += float(ch.calls["volume"].fillna(0).sum())
-            put_vol += float(ch.puts["volume"].fillna(0).sum())
-        if call_vol > 0:
-            res["pc_total"] = round(put_vol / call_vol, 3)
-            print(f"[OK] SPY Total P/C proxy (volume): {res['pc_total']}")
-    except Exception as e:
-        print(f"[ERROR] SPY P/C proxy failed: {e}")
-
-    # 3) 个股 P/C 代理：核心科技权重股近期到期日成交量比
-    try:
-        eq_call, eq_put = 0.0, 0.0
-        for sym in ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "META"]:
-            tk = yf.Ticker(sym)
-            for exp in tk.options[:2]:
-                ch = tk.option_chain(exp)
-                eq_call += float(ch.calls["volume"].fillna(0).sum())
-                eq_put += float(ch.puts["volume"].fillna(0).sum())
-        if eq_call > 0:
-            res["pc_equity"] = round(eq_put / eq_call, 3)
-            print(f"[OK] Equity P/C proxy (volume): {res['pc_equity']}")
-    except Exception as e:
-        print(f"[ERROR] Equity P/C proxy failed: {e}")
-
-    return res
-
-
-def compute_spx_gex_from_cboe():
-    """主源：CBOE 公开延迟 SPX 期权链 JSON"""
-    url = "[https://cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json](https://cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json)"
-    try:
-        resp = requests.get(url, timeout=25, headers=HTTP_HEADERS)
-        resp.raise_for_status()
-        payload = resp.json()
-        data = payload.get("data", {})
-        spot = float(data.get("current_price", 0))
-        options = data.get("options", [])
-        if spot <= 0 or not options:
-            print(f"[WARN] CBOE _SPX.json empty: spot={spot}, options={len(options)}")
-            return {}
-
-        net_gex_dollars = 0.0
-        strike_gex = {}
-        valid_count = 0
-        for opt in options:
-            sym = opt.get("option", "")
-            oi = opt.get("open_interest") or 0
-            gamma = opt.get("gamma") or 0
-            if oi <= 0 or gamma == 0:
-                continue
-            try:
-                is_call = sym[-9] == "C"
-                strike = float(sym[-8:]) / 1000.0
-            except Exception:
-                continue
-            if strike < spot * 0.75 or strike > spot * 1.25:
-                continue
-            gex = oi * gamma * 100.0 * (spot ** 2) * 0.01
-            signed = gex if is_call else -gex
-            net_gex_dollars += signed
-            strike_gex[strike] = strike_gex.get(strike, 0.0) + signed
-            valid_count += 1
-
-        if valid_count == 0:
-            print("[WARN] CBOE _SPX.json had 0 valid options with OI & gamma")
-            return {}
-
-        flip_price = None
-        sorted_strikes = sorted(strike_gex.keys())
-        cum = 0.0
-        prev_cum = None
-        for k in sorted_strikes:
-            cum += strike_gex[k]
-            if prev_cum is not None and (prev_cum < 0 <= cum or prev_cum > 0 >= cum):
-                if flip_price is None or abs(k - spot) < abs(flip_price - spot):
-                    flip_price = k
-            prev_cum = cum
-
-        res = {
-            "spx_net_gex_b": round(net_gex_dollars / 1e9, 2),
-            "gex_source": "CBOE Delayed Option Chain"
-        }
-        if flip_price:
-            res["spx_gamma_flip"] = round(flip_price, 1)
-            res["spx_gamma_flip_dist_pct"] = round((spot - flip_price) / flip_price * 100.0, 2)
-        print(f"[OK] SPX GEX from CBOE: {res}")
-        return res
-    except Exception as e:
-        print(f"[ERROR] CBOE _SPX.json failed: {e}")
+        data = get_cboe(SPX_URL).json()["data"]
+        spot = number(data.get("current_price"))
+        if not spot or spot <= 0 or not data.get("options"):
+            raise ValueError("missing SPX price or options")
+        stamp = datetime.fromisoformat(data["last_trade_time"])
+        stamp = stamp.astimezone(NY) if stamp.tzinfo else stamp.replace(tzinfo=NY)
+        if stamp.date().isoformat() < last_completed or stamp > now + timedelta(minutes=1):
+            raise ValueError(f"stale or future SPX quote: {stamp}")
+        result = net_gex(spot, data["options"])
+        if result:
+            result["spx_last_trade_et"] = stamp.isoformat()
+        return result
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError) as exc:
+        print(f"[WARN] Cboe SPX chain: {exc}")
         return {}
 
 
-def compute_gex_fallback_spy_yf(spx_spot=None):
-    """备源：当 CBOE 接口失败时，用 yfinance 拉取 SPY 近期期权链估算等价 GEX"""
+def compute_gex_fallback_spy_yf(now):
+    """Keep the SPY estimate separate. It cannot stand in for SPX or its history."""
     try:
-        import math
         spy = yf.Ticker("SPY")
         hist = spy.history(period="5d")
         if hist.empty:
             return {}
-        spot = float(hist["Close"].iloc[-1])
-        exps = spy.options[:6]
-        if not exps:
+        spot = number(hist["Close"].iloc[-1])
+        if not spot or spot <= 0:
             return {}
 
-        def bs_gamma(S, K, T, sigma, r=0.043):
-            if T <= 0 or sigma <= 0 or K <= 0 or S <= 0:
-                return 0.0
-            d1 = (math.log(S / K) + (r + 0.5 * sigma ** 2) * T) / (sigma * math.sqrt(T))
-            pdf = math.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi)
-            return pdf / (S * sigma * math.sqrt(T))
-
-        now = datetime.now(timezone.utc)
-        net_gex_dollars = 0.0
-        strike_gex = {}
-        for exp_str in exps:
-            exp_dt = datetime.strptime(exp_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-            T = max((exp_dt - now).total_seconds() / (365.0 * 86400.0), 1.0 / 365.0)
-            chain = spy.option_chain(exp_str)
-            for is_call, df in [(True, chain.calls), (False, chain.puts)]:
-                for _, row in df.iterrows():
-                    oi = row.get("openInterest") or 0
-                    iv = row.get("impliedVolatility") or 0
-                    K = row.get("strike") or 0
-                    if pd.isna(oi) or pd.isna(iv) or oi <= 0 or iv <= 0.01:
+        net = 0.0
+        used = 0
+        for expiry in spy.options[:6]:
+            expires = datetime.fromisoformat(expiry).replace(hour=16, tzinfo=NY)
+            years = (expires - now).total_seconds() / (365 * 86400)
+            if years <= 0:
+                continue
+            chain = spy.option_chain(expiry)
+            for sign, frame in ((1, chain.calls), (-1, chain.puts)):
+                for _, row in frame.iterrows():
+                    oi = number(row.get("openInterest"))
+                    iv = number(row.get("impliedVolatility"))
+                    strike = number(row.get("strike"))
+                    if not (oi and oi > 0 and iv and iv > 0.01 and strike and spot * 0.85 <= strike <= spot * 1.15):
                         continue
-                    if K < spot * 0.85 or K > spot * 1.15:
-                        continue
-                    gamma = bs_gamma(spot, K, T, float(iv))
-                    gex = float(oi) * gamma * 100.0 * (spot ** 2) * 0.01
-                    signed = gex if is_call else -gex
-                    net_gex_dollars += signed
-                    strike_gex[K] = strike_gex.get(K, 0.0) + signed
-
-        flip_spy = None
-        cum = 0.0
-        prev_cum = None
-        for k in sorted(strike_gex.keys()):
-            cum += strike_gex[k]
-            if prev_cum is not None and (prev_cum < 0 <= cum or prev_cum > 0 >= cum):
-                if flip_spy is None or abs(k - spot) < abs(flip_spy - spot):
-                    flip_spy = k
-            prev_cum = cum
-
-        scale = (spx_spot / spot) if (spx_spot and spx_spot > 0) else 10.0
-        res = {
-            "spx_net_gex_b": round(net_gex_dollars / 1e9, 2),
-            "gex_source": "SPY Option Chain (yfinance Fallback)"
-        }
-        if flip_spy:
-            res["spx_gamma_flip"] = round(flip_spy * scale, 1)
-            res["spx_gamma_flip_dist_pct"] = round((spot - flip_spy) / flip_spy * 100.0, 2)
-        print(f"[OK] GEX from SPY fallback: {res}")
-        return res
-    except Exception as e:
-        print(f"[ERROR] SPY fallback GEX failed: {e}")
-        traceback.print_exc()
+                    d1 = (math.log(spot / strike) + (0.043 + 0.5 * iv ** 2) * years) / (iv * math.sqrt(years))
+                    gamma = math.exp(-0.5 * d1 ** 2) / (math.sqrt(2 * math.pi * years) * spot * iv)
+                    net += sign * oi * gamma * 100 * spot ** 2 * 0.01
+                    used += 1
+        return {"spy_net_gex_b": round(net / 1e9, 2)} if used else {}
+    except Exception as exc:
+        print(f"[WARN] SPY proxy: {exc}")
         return {}
 
 
-def main():
-    now_utc = datetime.now(timezone.utc)
-    now_sgt = now_utc + timedelta(hours=8)
-    today_str = now_utc.strftime("%Y-%m-%d")
-
-    raw = yf.download(ALL_TICKERS, period="3mo", interval="1d", group_by="ticker", auto_adjust=False, progress=False)
+def quote_metrics(raw, days, local_date):
+    """Expose the latest quotes separately from complete, date-aligned daily windows."""
     quotes = {}
-    tech_below_ma20 = 0
-    vix_zscore = None
-
-    for t in ALL_TICKERS:
-        try:
-            df = raw[t].dropna(subset=["Close"]) if isinstance(raw.columns, pd.MultiIndex) else raw.dropna(subset=["Close"])
-            if len(df) < 2:
-                continue
-            close = df["Close"]
-            price = float(close.iloc[-1])
-            prev = float(close.iloc[-2])
-            pct = (price - prev) / prev * 100.0 if prev != 0 else 0.0
-            quotes[t] = {"price": round(price, 2), "pct": round(pct, 2)}
-
-            if t in LEADERS_10 and len(close) >= 20:
-                ma20 = float(close.tail(20).mean())
-                if price < ma20:
-                    tech_below_ma20 += 1
-
-            if t == "^VIX" and len(close) >= 30:
-                window = close.tail(60)
-                std = float(window.std())
-                if std > 0:
-                    vix_zscore = round((price - float(window.mean())) / std, 2)
-        except Exception as e:
-            print(f"[WARN] Ticker {t} failed: {e}")
+    leaders = []
+    metrics = {"vix_zscore": None, "vix_history_days": 0, "tech_below_ma20": None}
+    vix_close = None
+    for ticker in ALL_TICKERS:
+        if ticker not in raw.columns.get_level_values(0):
             continue
+        close = raw[ticker]["Close"].dropna().sort_index()
+        by_date = {}
+        for timestamp, val in close.items():
+            stamp = timestamp.date().isoformat()
+            price = number(val)
+            if price is not None and stamp <= local_date:
+                by_date[stamp] = price
+        if len(by_date) < 2:
+            continue
+        prev_day, latest = list(by_date)[-2:]
+        prev, price = by_date[prev_day], by_date[latest]
+        if latest < days[-1] or not prev or price <= 0:
+            continue
+        quotes[ticker] = {"price": round(price, 2), "pct": round((price / prev - 1) * 100, 2),
+                          "date": latest}
+        if ticker in VOL_TICKERS and days[-1] in by_date:
+            quotes[ticker]["daily_close"] = round(by_date[days[-1]], 2)
+        if ticker in LEADERS_10:
+            window = [by_date[d] for d in days[-20:] if d in by_date]
+            if len(window) == 20:
+                leaders.append(window[-1] < mean(window))
+        if ticker == "^VIX":
+            vix_close = by_date.get(days[-1])
+            window = [by_date[d] for d in days[-60:] if d in by_date]
+            metrics["vix_history_days"] = len(window)
+            if len(window) == 60 and stdev(window) > 0:
+                metrics["vix_zscore"] = round((window[-1] - mean(window)) / stdev(window), 2)
 
-    if "^VIX3M" in quotes and "^VXV" not in quotes:
+    if len(leaders) == len(LEADERS_10):
+        metrics["tech_below_ma20"] = sum(leaders)
+    if "^VIX3M" in quotes:
         quotes["^VXV"] = quotes["^VIX3M"]
+    return quotes, metrics, vix_close
 
-    metrics = {
-        "vix_zscore": vix_zscore,
-        "tech_below_ma20": tech_below_ma20,
-    }
 
-    # 拉取 CBOE 官方 COR1M / DSPX
-    cor1m = fetch_cboe_csv_latest("[https://cdn.cboe.com/api/global/us_indices/daily_prices/COR1M_History.csv](https://cdn.cboe.com/api/global/us_indices/daily_prices/COR1M_History.csv)", "COR1M")
-    dspx = fetch_cboe_csv_latest("[https://cdn.cboe.com/api/global/us_indices/daily_prices/DSPX_History.csv](https://cdn.cboe.com/api/global/us_indices/daily_prices/DSPX_History.csv)", "DSPX")
-    if cor1m is not None:
-        metrics["cor1m"] = round(cor1m, 2)
-    if dspx is not None and "^VIX" in quotes and quotes["^VIX"]["price"] > 0:
-        metrics["dspx"] = round(dspx, 2)
-        metrics["dspx_vix_ratio"] = round(dspx / quotes["^VIX"]["price"], 2)
-
-    # 估算 SPX GEX & Gamma Flip（CBOE 主源 -> SPY 期权链备源）
-    gex_info = compute_spx_gex_from_cboe()
-    if not gex_info:
-        spx_spot = quotes["^GSPC"]["price"] if "^GSPC" in quotes else None
-        gex_info = compute_gex_fallback_spy_yf(spx_spot)
-    metrics.update(gex_info)
-
-    # 维护 history.json：自动计算 GEX 1Y 滚动分位数 & P/C 5DMA
+def main():
+    now = datetime.now(timezone.utc)
+    days, capture_close = session_window(now)
     hist = load_history()
-    if "spx_net_gex_b" in gex_info:
-        hist["gex"] = upsert_daily(hist.get("gex", []), today_str, gex_info["spx_net_gex_b"])
-        vals = [x["val"] for x in hist["gex"]]
-        if len(vals) >= 2:
-            cur = gex_info["spx_net_gex_b"]
-            rank = sum(1 for v in vals if v <= cur) / len(vals) * 100.0
-            metrics["spx_gex_pct_1y"] = round(rank)
-            metrics["gex_history_days"] = len(vals)
+    raw = yf.download(ALL_TICKERS, period="6mo", interval="1d", group_by="ticker",
+                      auto_adjust=False, progress=False, ignore_tz=True)
+    quotes, metrics, vix_close = quote_metrics(raw, days, now.astimezone(NY).date().isoformat())
+    if not quotes:
+        raise RuntimeError("No current quotes available, keeping the last published snapshot")
 
-    pc_today = fetch_pc_ratios_from_chains()
-    for key in ["pc_equity", "pc_total", "pc_index"]:
-        if key in pc_today:
-            hist[key] = upsert_daily(hist.get(key, []), today_str, pc_today[key])
-        series = [x["val"] for x in hist.get(key, [])]
-        if series:
-            dma5 = sum(series[-5:]) / min(5, len(series))
-            metrics[f"{key}_5dma"] = round(dma5, 2)
+    for symbol in ("COR1M", "DSPX"):
+        value = fetch_index(symbol, days[-1])
+        if value is not None:
+            metrics[symbol.lower()] = round(value, 2)
+    if "dspx" in metrics and vix_close and vix_close > 0:
+        metrics["dspx_vix_ratio"] = round(metrics["dspx"] / vix_close, 3)
 
-    save_history(hist)
+    gex = compute_spx_gex_from_cboe(now, days[-1])
+    metrics.update(gex or compute_gex_fallback_spy_yf(now))
+    metrics.update(daily_metrics(hist, days, capture_close, gex))
 
     output = {
-        "updated_at": now_sgt.strftime("%Y-%m-%d %H:%M SGT"),
+        "schema_version": 2,
+        "updated_at": now.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M SGT"),
         "quotes": quotes,
-        "metrics": metrics
+        "metrics": metrics,
+        "treasury": fetch_treasury(days[-1]),
     }
-    with open("data.json", "w", encoding="utf-8") as f:
-        json.dump(output, f, ensure_ascii=False, indent=2)
-    print(f"[DONE] Saved data.json with {len(quotes)} quotes and {len(metrics)} metrics.")
+    write_json(Path("data.json"), output)
+    if capture_close:
+        write_json(HISTORY_FILE, hist)
+    print(f"[DONE] {len(quotes)} quotes, daily through {days[-1]}, "
+          f"GEX closes {metrics['gex_history_days']}/252")
 
 
 if __name__ == "__main__":
