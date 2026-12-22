@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-22 04:05 UTC",
+  "updated_at": "2026-12-22 04:39 UTC",
   "quotes": {
     "AAPL": {
       "price": 342.01,
@@ -139,6 +139,10 @@
     "tech_below_ma20": 2,
     "cor1m": 12.38,
     "dspx": 34.43,
-    "dspx_vix_ratio": 2.03
+    "dspx_vix_ratio": 2.03,
+    "spx_net_gex_b": 20.1,
+    "gex_source": "CBOE Delayed Option Chain",
+    "spx_gamma_flip": 7700.0,
+    "spx_gamma_flip_dist_pct": -4.56
   }
 }
