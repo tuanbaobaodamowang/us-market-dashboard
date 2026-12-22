@@ -13,7 +13,8 @@ import requests
 from bs4 import BeautifulSoup
 
 NY = ZoneInfo("America/New_York")
-NYSE = xcals.get_calendar("XNYS")
+# Long-dated SPX contracts extend beyond the default one-year forward calendar.
+NYSE = xcals.get_calendar("XNYS", end=f"{date.today().year + 10}-12-31")
 # Allow for the options session and delayed publication. Stop before overnight trading.
 CLOSE_BUFFER = timedelta(minutes=90)
 HISTORY_FILE = Path("history.json")

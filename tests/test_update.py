@@ -92,6 +92,69 @@ class ProviderTests(unittest.TestCase):
         self.assertFalse(update.compute_spx_gex_from_cboe(now, "2026-12-22"))
 
 
+class GammaFlipTests(unittest.TestCase):
+    now = datetime.fromisoformat("2026-12-22T15:00:00-05:00")
+    call = {"option": "SPXW261231C06100000", "delta": 0.30, "iv": 0.2,
+            "open_interest": 100, "gamma": 0.001}
+    put = dict(call, option="SPXW261231P05900000", delta=-0.30)
+
+    def test_reprice_straddles_zero_and_matches_analytic_crossing(self):
+        # Equal tenor/IV and symmetric deltas give a zero at spot. Scaling
+        # one side shifts it by log(put weight/call weight) * sigmaT / (2*z).
+        import math
+        from statistics import NormalDist
+        result = update.net_gex(6000, [self.call, self.put], self.now)
+        self.assertEqual(result["spx_gamma_flip"], 6000)
+        self.assertEqual(result["spx_gamma_flip_dist_pct"], 0)
+        self.assertEqual(result["spx_net_gex_b"], 0)
+        t = (9 + 1 / 24) / 365
+        expected = 6000 * math.exp(math.log(2) * 0.2 * math.sqrt(t) / (2 * NormalDist().inv_cdf(0.7)))
+        result = update.net_gex(6000, [self.call, dict(self.put, open_interest=200)], self.now)
+        self.assertAlmostEqual(result["spx_gamma_flip"], expected, delta=0.06)
+        self.assertLess(result["spx_gamma_flip_dist_pct"], 0)
+
+    def test_absent_tangent_multiple_and_reversed_crossings(self):
+        self.assertIsNone(update.nearest_crossing(100, lambda x: (x - 100) ** 2))
+        self.assertIsNone(update.nearest_crossing(100, lambda x: x - 120))
+        root, rising = update.nearest_crossing(100, lambda x: (x - 94) * (x - 101))
+        self.assertAlmostEqual(root, 101, delta=0.01)
+        self.assertTrue(rising)
+        single = update.net_gex(6000, [self.call], self.now)
+        self.assertEqual(single["spx_flip_status"], "no_crossing")
+        self.assertNotIn("spx_gamma_flip", single)
+        reversed_pair = [dict(self.call, delta=0.7), dict(self.put, delta=-0.7)]
+        self.assertEqual(update.net_gex(6000, reversed_pair, self.now)["spx_flip_status"], "ambiguous")
+
+    def test_incomplete_greeks_keep_net_but_not_flip(self):
+        for bad in (dict(self.call, iv=0), dict(self.call, delta=None), dict(self.call, delta=1)):
+            result = update.net_gex(6000, [bad, self.put], self.now)
+            self.assertEqual(result["spx_flip_coverage_pct"], 50)
+            self.assertEqual(result["spx_flip_status"], "insufficient_inputs")
+            self.assertEqual(result["spx_net_gex_b"], 0)
+            self.assertNotIn("spx_gamma_flip_dist_pct", result)
+
+    def test_settlement_times_exclude_expired_contracts_and_honor_half_days(self):
+        for root, hour in (("SPX", "09:30"), ("SPXO", "09:30"), ("SPXW", "13:00")):
+            with self.subTest(root=root):
+                expires = datetime.fromisoformat("2026-12-24T" + hour + ":00-05:00")
+                item = dict(self.call, option=root + "261224C06000000")
+                self.assertTrue(update.net_gex(6000, [item], expires - timedelta(minutes=1)))
+                self.assertFalse(update.net_gex(6000, [item], expires))
+        self.assertTrue(update.net_gex(6000, [dict(self.call, option="SPX280121C06000000")], self.now))
+
+    @patch("update_data.get_cboe")
+    def test_snapshot_time_not_underlying_print_drives_expiry(self, get):
+        data = {"current_price": 6000, "last_trade_time": "2026-12-21T16:14:59",
+                "options": [self.call, self.put, dict(self.call, option="SPXW261222C06000000",
+                                                      open_interest=500000)]}
+        get.return_value.json.return_value = {"timestamp": "2026-12-22 21:05:00", "data": data}
+        now = datetime.fromisoformat("2026-12-22T21:06:00+00:00")
+        result = update.compute_spx_gex_from_cboe(now, "2026-12-21")
+        self.assertEqual(result["spx_net_gex_b"], 0)
+        self.assertEqual(result["spx_gamma_flip"], 6000)
+        self.assertFalse(update.compute_spx_gex_from_cboe(now + timedelta(hours=2), "2026-12-21"))
+
+
 class ReferenceTests(unittest.TestCase):
     def setUp(self):
         self.days, _ = session("2026-12-22T13:00+00:00")

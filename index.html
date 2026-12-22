@@ -228,7 +228,7 @@
       <div class="header-stats">
         <div class="stress-box">
           <div>
-            <div style="font-size:11px;color:var(--muted);">归一化压力指数</div>
+            <div id="stressLabel" style="font-size:11px;color:var(--muted);">归一化压力指数</div>
             <div class="stress-val"><span id="stressScore">--</span><span style="font-size:13px;color:var(--muted);font-weight:600;"> /100</span></div>
           </div>
           <div class="stress-bar-wrap">
@@ -239,6 +239,7 @@
         <div class="regime-box" id="regimeBox">
           <div class="regime-title">机构四阶段状态机判定</div>
           <div class="regime-text" id="regimeText">● 正在同步实盘状态...</div>
+          <div id="intervalNote" class="regime-title"></div>
           <a id="referenceLink" href="#referencePanel" style="color:#4338ca;font-size:11px;" hidden></a>
         </div>
       </div>
@@ -353,7 +354,7 @@
       </div>
       <div style="margin-top:8px;">
         <div class="bar-row">
-          <div class="bar-head"><span>SPX 现价 vs. Gamma Flip 距离</span><span id="dispFlipDist">--</span></div>
+          <div class="bar-head"><span>SPX 参考价 vs. Gamma Flip 距离</span><span id="dispFlipDist">--</span></div>
           <div class="div-track"><div class="div-zero"></div><div class="div-fill" id="barFlipDist"></div></div>
           <div class="bar-meta"><span>-5% (深度负Γ)</span><span>0% (Flip零轴)</span><span>+5% (正Γ保护)</span></div>
         </div>
@@ -368,6 +369,7 @@
             <strong id="referenceValue">--</strong>
           </div>
           <small id="referenceWindow"></small>
+          <small id="referenceStress" style="font-weight:700;color:#3730a3;"></small>
           <small>独立模型，不计入实盘评分和阶段判定。</small>
           <button id="simulateReference" class="btn" onclick="applyReference()" hidden>代入模拟</button>
         </div>
@@ -380,6 +382,7 @@
           <span style="color:var(--muted);">Gamma Flip 参考点位：</span>
           <strong id="gammaFlipPrice">同步中</strong>
         </div>
+        <div id="flipNote" style="font-size:11px;color:var(--muted);margin-top:4px;"></div>
       </div>
     </div>
   </div>
@@ -470,7 +473,7 @@
       <div class="card" style="box-shadow:none;background:#fcfdff;grid-column:span 2;">
         <div style="font-weight:700;font-size:13px;margin-bottom:8px;">五、做市商库存 (归一化 + Gamma Flip)</div>
         <div class="slider-item">
-          <div class="slider-head"><span class="slider-name">SPX 现价相对 Gamma Flip 距离 (%)</span><div class="slider-val-group"><span class="val-box" id="v_flip">--</span><span class="status-pill pill-gray" id="s_flip">--</span></div></div>
+          <div class="slider-head"><span class="slider-name">SPX 参考价相对 Gamma Flip 距离 (%)</span><div class="slider-val-group"><span class="val-box" id="v_flip">--</span><span class="status-pill pill-gray" id="s_flip">--</span></div></div>
           <div class="slider-sub">&gt; 0% 为正 Gamma 减震区；&lt; -1.5% 进入深度负 Gamma 加速区</div>
           <input type="range" id="in_flip" min="-5.0" max="5.0" step="0.1" value="0" oninput="onSlider(this)" />
         </div>
@@ -481,7 +484,7 @@
         </div>
         <div class="slider-item">
           <div class="slider-head"><span class="slider-name">SPX Net GEX 估算值 ($B / 1% 波动)</span><div class="slider-val-group"><span class="val-box" id="v_gex">--</span><span class="status-pill pill-gray" id="s_gex">--</span></div></div>
-          <div class="slider-sub">按行权价累计 GEX 过零估算 Flip，非实际做市商持仓</div>
+          <div class="slider-sub">固定各合约隐含波动率和持仓量，估算 SPX 上下 10% 内净 Gamma 变号的位置</div>
           <input type="range" id="in_gex" min="-80" max="80" step="0.5" value="0" oninput="onSlider(this)" />
         </div>
       </div>
@@ -819,9 +822,22 @@ function renderSource(simulation) {
   updatedAt.textContent = "行情更新 " + (live?.updated || "--");
   gexSourceTag.textContent = displayed.referenceDay ? "模拟分位采用 SqueezeMetrics · " + displayed.referenceDay :
     simulation ? "GEX 来源：模拟" :
-    finite(m.spx_net_gex_b) ? "GEX 来源：" + (m.gex_source || "SPX") + " · " + (m.spx_last_trade_et || "") :
+    finite(m.spx_net_gex_b) ? "GEX 来源：" + (m.gex_source || "SPX") + " · 标的 " +
+      (m.spx_last_trade_et ? String(m.spx_last_trade_et).slice(0, 16).replace("T", " ") + " ET" : "--") :
     finite(m.spy_net_gex_b) ? "SPX 暂缺 · SPY 参考 " + dollars(m.spy_net_gex_b) + "（不计入）" : "SPX GEX 暂缺";
   gammaFlipPrice.textContent = simulation ? "模拟距离" : fmt(m.spx_gamma_flip, 1, " (SPX)");
+  const flipMessages = {
+    estimated: "按期权链估算 · 绝对 Gamma 覆盖 " + fmt(m.spx_flip_coverage_pct, 1, "%"),
+    insufficient_inputs: "有效 Delta、IV 覆盖不足，暂不估算",
+    no_crossing: "在 SPX 上下 10% 范围内未找到变号点",
+    ambiguous: "交叉方向与评分假设不符，暂不采用"
+  };
+  const chainTime = m.spx_chain_as_of_et ? " · 期权链 " + String(m.spx_chain_as_of_et).slice(0, 16).replace("T", " ") + " ET" : "";
+  flipNote.textContent = simulation ? "" : (flipMessages[m.spx_flip_status] || "") + chainTime;
+  if (!simulation && m.spx_last_trade_et && m.spx_chain_as_of_et &&
+      String(m.spx_last_trade_et).slice(0, 10) !== String(m.spx_chain_as_of_et).slice(0, 10)) {
+    flipNote.textContent += "。SPX 沿用上一交易日点位，非同步报价。";
+  }
   gexSamples.textContent = displayed.referenceDay ? "（参考模拟）" :
     simulation ? "（模拟）" : "(" + (m.gex_history_days ?? 0) + "/252)";
   termDate.textContent = simulation ? "模拟期限结构" : "同日数据 · " + (displayed.termDay || "--");
@@ -918,45 +934,87 @@ function renderIndicators() {
   setPill("healCount", lockOn ? "修复满足 " + count(hc, h) : "修复锁定 (需先触发阶段三)",
     !lockOn || h.includes(null) ? "gray" : hc >= 2 ? "green" : "amber");
 
-  if (!complete(vixz, ratio, vvix, gexpct, flip, cor1m, dspxr, pcs, pci, breadth) ||
-      r.includes(null) || (lockOn && h.includes(null))) {
-    stressScore.textContent = "--";
-    stressFill.style.width = "0%";
-    stressScore.parentElement.style.color = "var(--muted)";
-    regimeBox.style.background = "var(--bg)";
-    regimeBox.style.borderColor = "var(--border)";
-    regimeText.style.color = "var(--muted)";
-    const pendingGex = !simulation && live && !finite(gexpct);
-    regimeText.textContent = loading && !simulation ? "正在同步…" :
-      displayed.referenceDay && !finite(flip) ? "模拟缺少 Gamma Flip 距离" :
-      pendingGex ? "GEX 样本 " + (live.metrics.gex_history_days ?? 0) + "/252 · 暂不判定阶段" : "数据不足 · 暂不判定阶段";
-    return;
-  }
+  renderStress(simulation, r, hc);
+}
 
+function stressScoreAt(inputs, flip, gexpct) {
+  const {vixz, ratio, vvix, cor1m, dspxr, pcs, pci, breadth} = inputs;
   // Weighted Stress Index (0-100): 35% Vol, 30% Gamma, 20% Corr, 15% P/C & Breadth
   const volScore = Math.min(100, Math.max(0, (vixz + 1) / 4.5 * 50 + (ratio - 0.85) / 0.35 * 30 + (vvix - 75) / 65 * 20));
   const gammaScore = Math.min(100, Math.max(0, (100 - gexpct) * 0.65 + (flip < 0 ? Math.min(35, -flip * 8) : 0)));
   const corrScore = Math.min(100, Math.max(0, (cor1m - 12) / 38 * 70 + (dspxr < 2.2 ? (2.2 - dspxr) * 30 : 0)));
   const flowScore = Math.min(100, Math.max(0, (pcs > 0.6 ? (pcs - 0.6) * 80 : 0) + (pci > 1.0 ? (pci - 1.0) * 60 : 0) + breadth * 4));
-  const score = Math.round(0.35 * volScore + 0.30 * gammaScore + 0.20 * corrScore + 0.15 * flowScore);
-  stressScore.textContent = score;
-  stressFill.style.width = score + "%";
-  stressFill.style.background = score >= 65 ? "var(--red)" : score >= 30 ? "var(--amber)" : "var(--green)";
-  stressScore.parentElement.style.color = score >= 65 ? "var(--red)" : score >= 30 ? "var(--amber)" : "var(--green)";
+  return Math.round(0.35 * volScore + 0.30 * gammaScore + 0.20 * corrScore + 0.15 * flowScore);
+}
 
-  // Regime State Machine
-  if (score >= 65 || rc >= 2) {
-    regimeBox.style.background = "var(--red-bg)"; regimeBox.style.borderColor = "#fecaca"; regimeText.style.color = "var(--red)";
-    regimeText.textContent = "● 阶段三：负 Gamma 流动性踩踏期";
-  } else if (lockOn && hc >= 2 && score < 60) {
-    regimeBox.style.background = "var(--green-bg)"; regimeBox.style.borderColor = "#a7f3d0"; regimeText.style.color = "var(--green)";
-    regimeText.textContent = "● 阶段四：去倒挂 / 反向 Vanna 修复期";
-  } else if (score >= 30) {
-    regimeBox.style.background = "var(--amber-bg)"; regimeBox.style.borderColor = "#fde68a"; regimeText.style.color = "var(--amber)";
-    regimeText.textContent = "● 阶段二：脆弱性累积与预警期";
+const phaseNames = ["", "阶段一", "阶段二", "阶段三", "阶段四"];
+const phaseDescriptions = ["", "正 Gamma 离散稳态期", "脆弱性累积与预警期", "负 Gamma 流动性踩踏期", "去倒挂 / 反向 Vanna 修复期"];
+
+function phaseAt(score, risk, recovery) {
+  if (score >= 65 || risk >= 2) return 3;
+  if (recovery >= 2 && score < 60) return 4;
+  return score >= 30 ? 2 : 1;
+}
+
+function stressBounds(inputs, baseRisk, recovery, percentile = inputs.gexpct) {
+  const {vixz, ratio, vvix, cor1m, dspxr, pcs, pct, pci, breadth, flip} = inputs;
+  if (!complete(vixz, ratio, vvix, cor1m, dspxr, pcs, pct, pci, breadth)) return null;
+  const interval = !complete(flip, percentile);
+  // The recovery lock is a manual scenario input. Never bound an incomplete simulation.
+  if (inputs.lock && (interval || !finite(inputs.r9d))) return null;
+  function evaluate(f, p) {
+    const score = stressScoreAt(inputs, f, p);
+    const risk = baseRisk + Number(f < -1.5 && p < 10);
+    return { score, phase: phaseAt(score, risk, recovery) };
+  }
+  // Both stress and the third risk flag increase monotonically as either Gamma
+  // input falls. The Flip penalty saturates at -35/8%. These are mathematical
+  // endpoints, never observations, and are not written to the model or sliders.
+  const low = evaluate(flip ?? 0, percentile ?? 100);
+  const high = evaluate(flip ?? (-35 / 8), percentile ?? 0);
+  return {
+    interval, low: low.score, high: high.score,
+    scores: interval ? low.score + "–" + high.score : String(low.score),
+    phase: low.phase === high.phase ? low.phase : null,
+    phases: low.phase === high.phase ? phaseNames[low.phase] :
+      phaseNames[low.phase] + "至" + phaseNames[high.phase]
+  };
+}
+
+function renderStress(simulation, checks, recovery) {
+  const baseRisk = [checks[0], checks[1], checks[3]].filter(Boolean).length;
+  const { flip, gexpct } = displayed;
+  const result = simulation && !complete(flip, gexpct) ? null :
+    stressBounds(displayed, baseRisk, recovery);
+  const ref = !simulation && currentReference(live?.metrics || {});
+  const estimate = ref && stressBounds(displayed, baseRisk, 0, ref.percentile);
+  referenceStress.textContent = estimate
+    ? "参考压力 " + estimate.scores + " / 100 · " + estimate.phases + (estimate.phase ? "" : "（待确认）")
+    : "其他指标不完整，暂无参考评分";
+  if (ref && estimate) referenceLink.textContent += " · " + estimate.scores + " 分 · " + estimate.phases;
+
+  const bounded = result?.interval;
+  stressLabel.textContent = bounded ? "实盘压力区间" : simulation ? "模拟压力指数" : "归一化压力指数";
+  stressScore.textContent = result?.scores ?? "--";
+  const left = bounded ? result.low : 0;
+  stressFill.style.marginLeft = left + "%";
+  stressFill.style.width = result ? (result.high - left) + "%" : "0%";
+  const phase = result?.phase;
+  const tone = !phase ? "muted" : phase === 3 ? "red" : phase === 2 ? "amber" : "green";
+  stressFill.style.background = stressScore.parentElement.style.color = "var(--" + tone + ")";
+  regimeText.style.color = "var(--" + tone + ")";
+  regimeBox.style.background = phase ? "var(--" + tone + "-bg)" : "var(--bg)";
+  regimeBox.style.borderColor = !phase ? "var(--border)" :
+    phase === 3 ? "#fecaca" : phase === 2 ? "#fde68a" : "#a7f3d0";
+  const missing = [!finite(flip) && "Flip", !finite(gexpct) && "GEX 分位"].filter(Boolean).join("、");
+  intervalNote.textContent = bounded ? "缺 " + missing + "，按原公式计算最低与最高分" : "";
+  if (!result) {
+    regimeText.textContent = loading && !simulation ? "正在同步…" :
+      displayed.referenceDay && !finite(flip) ? "模拟缺少 Gamma Flip 距离" : "数据不足 · 暂不判定阶段";
+  } else if (bounded) {
+    regimeText.textContent = result.phases + (phase ? " · 全区间一致" : " · 待确认");
   } else {
-    regimeBox.style.background = "var(--green-bg)"; regimeBox.style.borderColor = "#a7f3d0"; regimeText.style.color = "var(--green)";
-    regimeText.textContent = "● 阶段一：正 Gamma 离散稳态期";
+    regimeText.textContent = "● " + result.phases + "：" + phaseDescriptions[phase];
   }
 }
 

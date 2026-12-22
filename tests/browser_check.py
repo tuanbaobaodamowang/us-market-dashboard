@@ -89,14 +89,19 @@ def run(browser):
     warming = dict(DATA["metrics"], gex_history_days=3, gex_reference=ref)
     reset(dict(DATA, metrics=warming))
     assert content("referenceValue") == "46.03%" and "252" in content("referencePanel")
-    assert content("stressScore") == "--" and content("dispGexPct") == "--"
+    assert content("stressScore") == "9–29" and content("dispGexPct") == "--"
+    assert "阶段一 · 全区间一致" in content("regimeText") and "参考压力 20 / 100" in content("referenceStress")
     assert content("st_r3") == "缺数据" and "3/252" in content("gexSamples")
     page.locator("#simulateReference").click()
     assert "模拟" in content("dataSourceBadge") and "SqueezeMetrics" in content("gexSourceTag")
     assert content("stressScore") != "--" and content("dispGexPct") == "46.03%"
     scenario(0)
-    assert content("dispGexPct") == "--" and content("stressScore") == "--"
-    reset(dict(DATA, metrics=dict(warming, spx_gamma_flip_dist_pct=None)))
+    assert content("dispGexPct") == "--" and content("stressScore") == "9–29"
+    reset(dict(DATA, metrics=dict(warming, spx_gamma_flip_dist_pct=None, spx_gamma_flip=None,
+                                  spx_flip_status="no_crossing")))
+    assert content("stressScore") == "9–39" and "待确认" in content("regimeText")
+    assert "未找到变号点" in content("flipNote") and content("gammaFlipPrice") == "--"
+    assert "20–30" in content("referenceStress") and "待确认" in content("referenceStress")
     page.locator("#simulateReference").click()
     assert content("stressScore") == "--" and "Gamma Flip" in content("regimeText")
     scenario(0)
@@ -104,6 +109,29 @@ def run(browser):
         reset(dict(DATA, metrics=dict(warming, gex_reference=bad)))
         assert content("referenceValue") == "--"
         assert page.locator("#simulateReference").is_hidden()
+        assert content("stressScore") == "9–29"
+    # The third risk condition can trigger stage 3 even when the high score is <65.
+    risk = dict(warming, pc_equity_5dma=0.80, pc_total_5dma=1.20, spx_gamma_flip_dist_pct=-2)
+    reset(dict(DATA, metrics=risk))
+    assert content("stressScore") == "16–36" and "阶段三 · 待确认" in content("regimeText")
+    assert page.evaluate("""() => {
+      const x = live.values;
+      for (const f of [null, -5, -1.51, -1.5, 0, 5]) {
+        for (const p of [null, 0, 9, 10, 50, 100]) {
+          const bounds = stressBounds({...x, flip:f, gexpct:p}, 1, 0);
+          const scores = [], phases = new Set();
+          for (let i = -50; i <= 50; i++) for (let j = 0; j <= 100; j++) {
+            const flip = f ?? i/10, pct = p ?? j;
+            const score = stressScoreAt(x, flip, pct);
+            scores.push(score);
+            phases.add(phaseAt(score, 1 + Number(flip < -1.5 && pct < 10), 0));
+          }
+          if (bounds.low !== Math.min(...scores) || bounds.high !== Math.max(...scores)
+              || bounds.phase !== (phases.size === 1 ? [...phases][0] : null)) return false;
+        }
+      }
+      return true;
+    }""")
     reset(dict(DATA, metrics=dict(DATA["metrics"], gex_reference=ref)))
     assert page.locator("#referencePanel").is_hidden() and content("dispGexPct") == "65%"
 
