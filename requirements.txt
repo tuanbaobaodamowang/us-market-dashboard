@@ -1,5 +1,6 @@
 beautifulsoup4>=4.12,<5
 exchange-calendars>=4.11,<5
+numpy>=1.26,<3
 pandas>=2.2,<4
 requests>=2.32,<3
 tzdata

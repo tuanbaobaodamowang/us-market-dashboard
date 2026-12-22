@@ -92,6 +92,117 @@ class ProviderTests(unittest.TestCase):
         self.assertFalse(update.compute_spx_gex_from_cboe(now, "2026-12-22"))
 
 
+class GammaFlipTests(unittest.TestCase):
+    now = datetime.fromisoformat("2026-12-22T15:00:00-05:00")
+    call = {"option": "SPXW261231C06100000", "delta": 0.30, "iv": 0.2,
+            "open_interest": 100, "gamma": 0.001}
+    put = dict(call, option="SPXW261231P05900000", delta=-0.30)
+
+    def test_reprice_straddles_zero_and_matches_analytic_crossing(self):
+        # Equal tenor/IV and symmetric deltas give a zero at spot. Scaling
+        # one side shifts it by log(put weight/call weight) * sigmaT / (2*z).
+        import math
+        from statistics import NormalDist
+        result = update.net_gex(6000, [self.call, self.put], self.now)
+        self.assertEqual(result["spx_gamma_flip"], 6000)
+        self.assertEqual(result["spx_gamma_flip_dist_pct"], 0)
+        self.assertEqual(result["spx_net_gex_b"], 0)
+        t = (9 + 1 / 24) / 365
+        expected = 6000 * math.exp(math.log(2) * 0.2 * math.sqrt(t) / (2 * NormalDist().inv_cdf(0.7)))
+        result = update.net_gex(6000, [self.call, dict(self.put, open_interest=200)], self.now)
+        self.assertAlmostEqual(result["spx_gamma_flip"], expected, delta=0.06)
+        self.assertLess(result["spx_gamma_flip_dist_pct"], 0)
+
+    def test_absent_tangent_multiple_and_reversed_crossings(self):
+        self.assertIsNone(update.nearest_crossing(100, lambda x: (x - 100) ** 2))
+        self.assertIsNone(update.nearest_crossing(100, lambda x: x - 120))
+        root, rising = update.nearest_crossing(100, lambda x: (x - 94) * (x - 101))
+        self.assertAlmostEqual(root, 101, delta=0.01)
+        self.assertTrue(rising)
+        single = update.net_gex(6000, [self.call], self.now)
+        self.assertEqual(single["spx_flip_status"], "no_crossing")
+        self.assertNotIn("spx_gamma_flip", single)
+        reversed_pair = [dict(self.call, delta=0.7), dict(self.put, delta=-0.7)]
+        self.assertEqual(update.net_gex(6000, reversed_pair, self.now)["spx_flip_status"], "ambiguous")
+
+    def test_incomplete_greeks_keep_net_but_not_flip(self):
+        for bad in (dict(self.call, iv=0), dict(self.call, delta=None), dict(self.call, delta=1)):
+            result = update.net_gex(6000, [bad, self.put], self.now)
+            self.assertEqual(result["spx_flip_coverage_pct"], 50)
+            self.assertEqual(result["spx_flip_status"], "insufficient_inputs")
+            self.assertEqual(result["spx_net_gex_b"], 0)
+            self.assertNotIn("spx_gamma_flip_dist_pct", result)
+
+    def test_settlement_times_exclude_expired_contracts_and_honor_half_days(self):
+        for root, hour in (("SPX", "09:30"), ("SPXO", "09:30"), ("SPXW", "13:00")):
+            with self.subTest(root=root):
+                expires = datetime.fromisoformat("2026-12-24T" + hour + ":00-05:00")
+                item = dict(self.call, option=root + "261224C06000000")
+                self.assertTrue(update.net_gex(6000, [item], expires - timedelta(minutes=1)))
+                self.assertFalse(update.net_gex(6000, [item], expires))
+        self.assertTrue(update.net_gex(6000, [dict(self.call, option="SPX280121C06000000")], self.now))
+
+    @patch("update_data.get_cboe")
+    def test_snapshot_time_not_underlying_print_drives_expiry(self, get):
+        data = {"current_price": 6000, "last_trade_time": "2026-12-21T16:14:59",
+                "options": [self.call, self.put, dict(self.call, option="SPXW261222C06000000",
+                                                      open_interest=500000)]}
+        get.return_value.json.return_value = {"timestamp": "2026-12-22 21:05:00", "data": data}
+        now = datetime.fromisoformat("2026-12-22T21:06:00+00:00")
+        result = update.compute_spx_gex_from_cboe(now, "2026-12-21")
+        self.assertEqual(result["spx_net_gex_b"], 0)
+        self.assertEqual(result["spx_gamma_flip"], 6000)
+        self.assertFalse(update.compute_spx_gex_from_cboe(now + timedelta(hours=2), "2026-12-21"))
+
+
+class ReferenceTests(unittest.TestCase):
+    def setUp(self):
+        self.days, _ = session("2026-12-22T13:00+00:00")
+        self.rows = [f"{d},{i - 100}" for i, d in enumerate(self.days[:-1])]
+        self.rows.append(f"{self.days[-1]},14.5")
+
+    def parse(self, rows):
+        return daily.parse_gex_reference("date,gex\n" + "\n".join(rows), self.days)
+
+    def test_rank_by_session_not_csv_position(self):
+        result = self.parse(["2026-12-22,-1000", *reversed(self.rows), "2025-01-02,500"])
+        self.assertEqual(result, {"source": "SqueezeMetrics", "start": self.days[0],
+                                  "as_of": self.days[-1], "sessions": 252,
+                                  "rank": 116, "percentile": 46.03})
+        self.assertEqual(self.parse(self.rows[:-1] + [f"{self.days[-1]},0"])["rank"], 102)
+
+    def test_no_shortcuts_for_stale_duplicate_or_invalid_rows(self):
+        for rows in [self.rows[:-1], self.rows[1:] + [self.rows[1]],
+                     self.rows + [self.rows[-1]],
+                     self.rows[1:] + [f"{self.days[0]},NaN"],
+                     self.rows[1:] + [f"{self.days[0]},inf"],
+                     self.rows[1:] + [f"{self.days[0]},"]]:
+            with self.assertRaises(ValueError):
+                self.parse(rows)
+
+    @patch("daily_data.requests.get")
+    def test_reuse_only_for_same_source_and_window(self, get):
+        result = self.parse(self.rows)
+        with tempfile.TemporaryDirectory() as folder:
+            snapshot = Path(folder) / "data.json"
+            daily.write_json(snapshot, {"metrics": {"gex_reference": result}})
+            self.assertEqual(daily.gex_reference(self.days, snapshot), result)
+            get.assert_not_called()
+            future, _ = session("2026-12-22T23:00+00:00")
+            get.return_value.content = ("date,gex\n" + "\n".join(self.rows)).encode()
+            self.assertIsNone(daily.gex_reference(future, snapshot))
+            get.assert_called_once()
+            daily.write_json(snapshot, {"metrics": {"gex_reference": dict(result, source="SPY")}})
+            self.assertEqual(daily.gex_reference(self.days, snapshot), result)
+            self.assertEqual(get.call_count, 2)
+
+    @patch("daily_data.requests.get", side_effect=daily.requests.Timeout("test"))
+    def test_outage_is_optional_and_does_not_relabel_old_values(self, get):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(daily.gex_reference(self.days, Path(folder) / "no-snapshot.json"))
+            get.assert_called_once()
+
+
 class WindowTests(unittest.TestCase):
     def setUp(self):
         self.days, self.close = session("2026-12-22T23:00+00:00")
@@ -165,6 +276,7 @@ class WindowTests(unittest.TestCase):
               patch.object(update, "load_history", return_value=self.hist),
               patch.object(update, "fetch_index", return_value=None),
               patch.object(update, "fetch_treasury", return_value={}),
+              patch.object(update, "gex_reference", return_value={"percentile": 46.03}) as reference,
               patch.object(update, "compute_spx_gex_from_cboe", return_value=gex),
               patch.object(update, "write_json") as write):
             clock.now.return_value = self.close - timedelta(hours=1)
@@ -172,11 +284,22 @@ class WindowTests(unittest.TestCase):
             write.assert_called_once()
             self.assertEqual(write.call_args.args[0], Path("data.json"))
             self.assertEqual(write.call_args.args[1]["metrics"]["daily_as_of"], self.days[-2])
+            metrics = write.call_args.args[1]["metrics"]
+            self.assertEqual(metrics["gex_reference"]["percentile"], 46.03)
+            self.assertNotIn("spx_gex_pct_1y", metrics)
             self.assertEqual(self.hist["gex"], [])
             clock.now.return_value = self.close + timedelta(hours=2)
             update.main()
             self.assertEqual(write.call_args, call(daily.HISTORY_FILE, self.hist))
             self.assertEqual(self.hist["gex"], [{"date": self.days[-1], "val": -3.5}])
+            self.assertNotIn("gex_reference", self.hist)
+            reference.reset_mock()
+            self.hist["gex"] = [{"date": d, "val": i} for i, d in enumerate(self.days)]
+            update.main()
+            reference.assert_not_called()
+            metrics = write.call_args_list[-2].args[1]["metrics"]
+            self.assertNotIn("gex_reference", metrics)
+            self.assertEqual(metrics["spx_gex_pct_1y"], 100)
 
 
 if __name__ == "__main__":
