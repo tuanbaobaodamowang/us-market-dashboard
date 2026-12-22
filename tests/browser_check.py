@@ -92,6 +92,44 @@ def run(browser):
     assert content("stressScore") == "9–29" and content("dispGexPct") == "--"
     assert "阶段一 · 全区间一致" in content("regimeText") and "参考压力 20 / 100" in content("referenceStress")
     assert content("st_r3") == "缺数据" and "3/252" in content("gexSamples")
+    for source, stale in [("Cboe SPX 延迟期权链", True), ("Yahoo ^SPX 期权链 (BSM 估算)", False)]:
+        provider = dict(warming, gex_source=source, spx_flip_status="estimated",
+                        spx_flip_coverage_pct=99, spx_gex_stale=stale,
+                        spx_last_trade_et="2026-12-22T10:04:59-05:00",
+                        spx_chain_as_of_et="2026-12-22T10:05:00-05:00")
+        reset(dict(DATA, metrics=provider))
+        assert source in content("gexSourceTag")
+        assert ("缓存沿用" in content("gexSourceTag")) == stale
+        assert ("沿用最近有效快照" in content("flipNote")) == stale
+        assert ("持仓量可能不全" in content("flipNote")) == ("Yahoo" in source)
+        assert ("沿用缓存" in content("dataSourceBadge")) == stale
+        assert "2026-12-22 10:05 ET" in content("flipNote") and "99.0%" in content("flipNote")
+        assert "10:04 ET" in content("gexSourceTag")
+        assert "部分指标缺失" in content("dataSourceBadge")
+        assert content("stressScore") == "9–29" and "阶段一 · 全区间一致" in content("regimeText")
+        assert content("dispGex") == "+$0.00B" and "6000" in content("gammaFlipPrice")
+        for index, stage in enumerate("一二三四", 1):
+            scenario(index)
+            assert "阶段" + stage in content("regimeText")
+            assert content("gexSourceTag") == "GEX 来源：模拟" and not content("flipNote")
+            assert "模拟" in content("dataSourceBadge") and "缓存" not in content("dataSourceBadge")
+            scenario(0)
+            assert source in content("gexSourceTag") and content("stressScore") == "9–29"
+            assert ("沿用最近有效快照" in content("flipNote")) == stale
+        scenario(3)
+    complete = dict(provider, spx_gex_stale=True, spx_gex_stale_reason="链路中断，保留原值",
+                    gex_history_days=252)
+    reset(dict(DATA, metrics=complete))
+    assert content("dataSourceBadge") == "● 已同步 · GEX 沿用缓存"
+    assert page.locator("#dataSourceBadge").get_attribute("class") == "badge-amber"
+    assert "链路中断，保留原值" in content("flipNote")
+    assert "BSM 估算)（缓存沿用）" in content("gexSourceTag")
+    reset(DATA)
+    assert content("dataSourceBadge") == "● 已同步 data.json"
+    assert page.locator("#dataSourceBadge").get_attribute("class") == "badge-green"
+    reset(dict(DATA, metrics=warming))
+    assert "Cboe" in content("gexSourceTag") and not content("flipNote")
+    assert "模拟" not in content("dataSourceBadge") and "缓存" not in content("gexSourceTag")
     page.locator("#simulateReference").click()
     assert "模拟" in content("dataSourceBadge") and "SqueezeMetrics" in content("gexSourceTag")
     assert content("stressScore") != "--" and content("dispGexPct") == "46.03%"
@@ -190,5 +228,7 @@ def run(browser):
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         options = {"channel": sys.argv[1]} if len(sys.argv) > 1 else {}
+        if not options and sys.platform == "win32" and not Path(playwright.chromium.executable_path).exists():
+            options["channel"] = "msedge"
         with playwright.chromium.launch(headless=True, **options) as browser:
             run(browser)

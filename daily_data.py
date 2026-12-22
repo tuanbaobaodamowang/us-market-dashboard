@@ -3,8 +3,9 @@
 import csv
 import json
 import math
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from time import sleep
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
@@ -18,6 +19,7 @@ NYSE = xcals.get_calendar("XNYS", end=f"{date.today().year + 10}-12-31")
 # Allow for the options session and delayed publication. Stop before overnight trading.
 CLOSE_BUFFER = timedelta(minutes=90)
 HISTORY_FILE = Path("history.json")
+CBOE_SOURCE = "Cboe SPX 延迟期权链"
 GEX_REFERENCE_URL = "https://squeezemetrics.com/monitor/static/DIX.csv"
 PC_NAMES = {
     "EQUITY PUT/CALL RATIO": "pc_equity",
@@ -27,6 +29,8 @@ PC_NAMES = {
 CBOE_DAILY = "https://www.cboe.com/markets/us/options/market-statistics/daily/"
 CBOE_CSV = "https://cdn.cboe.com/api/global/us_indices/daily_prices/{}_History.csv"
 TREASURY = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml"
+_DEFAULT_GET = requests.get
+_CBOE_SESSION = None
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0",
     "Accept": "application/json,text/csv,text/html,*/*",
@@ -100,9 +104,57 @@ def gex_reference(days, snapshot=Path("data.json")):
 
 
 def get_cboe(url, **kwargs):
-    response = requests.get(url, headers=HTTP_HEADERS, timeout=35, **kwargs)
-    response.raise_for_status()
-    return response
+    global _CBOE_SESSION
+    if requests.get is not _DEFAULT_GET:
+        get = requests.get
+    else:
+        if _CBOE_SESSION is None:
+            _CBOE_SESSION = requests.Session()
+        get = _CBOE_SESSION.get
+    for attempt in range(2):
+        delay = 1.0
+        try:
+            response = get(url, headers=HTTP_HEADERS, timeout=(5, 35), **kwargs)
+        except (requests.Timeout, requests.ConnectionError):
+            if attempt:
+                raise
+        else:
+            status = response.status_code
+            if attempt or type(status) is not int or status not in {429, 502, 503, 504}:
+                response.raise_for_status()
+                return response
+            retry = number(response.headers.get("Retry-After"))
+            if retry is not None:
+                if retry > 5:
+                    response.raise_for_status()  # Don't retry earlier than the server permits.
+                    return response
+                delay = max(1.0, retry)
+        sleep(delay)
+
+
+def load_snapshot(path=Path("data.json")):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (isinstance(data, dict) and data.get("schema_version") == 2
+                and isinstance(data.get("metrics"), dict)):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def cached_treasury(snapshot, day):
+    curve = snapshot.get("treasury")
+    if not isinstance(curve, dict) or snapshot.get("metrics", {}).get("daily_as_of") != day:
+        return None
+    try:
+        age = (date.fromisoformat(day) - date.fromisoformat(curve["date"])).days
+    except (KeyError, TypeError, ValueError):
+        return None
+    values = {key: number(curve.get(key)) for key in ("y2", "y10", "spread_bp")}
+    if 0 <= age <= 7 and None not in values.values():
+        return {"date": curve["date"], **values}
+    return None
 
 
 def fetch_index(symbol, day):
@@ -176,9 +228,10 @@ def fetch_treasury(day):
     return {}
 
 
-def load_history():
+def load_history(path=None):
     # Fail the job on corrupt JSON rather than replacing the existing series.
-    hist = json.loads(HISTORY_FILE.read_text(encoding="utf-8")) if HISTORY_FILE.exists() else {}
+    path = path or HISTORY_FILE
+    hist = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if hist.get("version") == 2:
         return hist
     if "version" in hist:
@@ -192,7 +245,48 @@ def write_json(path, value):
     path.write_text(encoded + "\n", encoding="utf-8", newline="\n")
 
 
-def daily_metrics(hist, days, capture_close, gex):
+def eligible_close(gex, day, close):
+    if gex.get("gex_source") not in (None, "", CBOE_SOURCE) or gex.get("spx_gex_stale"):
+        return None
+    try:
+        stamp = datetime.fromisoformat(gex["spx_last_trade_et"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if (stamp.tzinfo and stamp.astimezone(NY).date().isoformat() == day
+            and close <= stamp <= close + timedelta(minutes=30)):
+        return number(gex.get("spx_net_gex_b"))
+    return None
+
+
+def backfill_reports(series, days, cached, now, metrics, capture_close):
+    """Carry dated, published rows until the next allowed history write."""
+    last_check = cached.get("pc_last_checked_utc")
+    try:
+        elapsed = now - datetime.fromisoformat(last_check)
+        throttle = capture_close is None and timedelta(0) <= elapsed < timedelta(minutes=50)
+    except (ValueError, TypeError):
+        throttle = False
+    reports = cached.get("pc_reports")
+    for stamp in days[-5:]:
+        rows = reports.get(stamp) if isinstance(reports, dict) else None
+        pending = {}
+        for key in PC_NAMES.values():
+            value = number(rows.get(key)) if isinstance(rows, dict) else None
+            if stamp not in series[key] and value is not None and value >= 0:
+                series[key][stamp] = pending[key] = value
+        if any(stamp not in series[key] for key in PC_NAMES.values()):
+            if throttle:
+                metrics["pc_last_checked_utc"] = last_check
+            else:
+                for key, value in fetch_pc_ratios(stamp).items():
+                    if stamp not in series[key]:
+                        series[key][stamp] = pending[key] = value
+                metrics["pc_last_checked_utc"] = now.astimezone(timezone.utc).isoformat()
+        if pending and capture_close is None:
+            metrics.setdefault("pc_reports", {})[stamp] = pending
+
+
+def daily_metrics(hist, days, capture_close, gex, *, cached=None, now=None):
     """Never persist a partial session or mix proxy values with the SPX series."""
     series = {}
     for key in ("gex", *PC_NAMES.values()):
@@ -200,22 +294,13 @@ def daily_metrics(hist, days, capture_close, gex):
                        if number(row["val"]) is not None}
     day = days[-1]
     if capture_close and day not in series["gex"]:
-        value = number(gex.get("spx_net_gex_b"))
-        traded = gex.get("spx_last_trade_et")
-        if value is not None and traded:
-            stamp = datetime.fromisoformat(traded).astimezone(NY)
-            # Accept only a closing print from this session, including the options close.
-            if (stamp.date().isoformat() == day and
-                    capture_close <= stamp <= capture_close + timedelta(minutes=30)):
-                series["gex"][day] = value
-
-    # Backfill only published reports, even on the first run. No intraday chain proxies.
-    for stamp in days[-5:]:
-        if any(stamp not in series[key] for key in PC_NAMES.values()):
-            for key, value in fetch_pc_ratios(stamp).items():
-                series[key].setdefault(stamp, value)
+        value = eligible_close(gex, day, capture_close)
+        if value is not None:
+            series["gex"][day] = value
 
     metrics = {"daily_as_of": day}
+    cached = cached if cached and cached.get("daily_as_of") == day else {}
+    backfill_reports(series, days, cached, now or datetime.now(timezone.utc), metrics, capture_close)
     for key, values in series.items():
         window = days if key == "gex" else days[-5:]
         samples = [values[d] for d in window if d in values]

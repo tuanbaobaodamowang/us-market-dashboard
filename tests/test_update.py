@@ -1,8 +1,12 @@
 import json
+import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta
+from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import pandas as pd
@@ -300,6 +304,362 @@ class WindowTests(unittest.TestCase):
             metrics = write.call_args_list[-2].args[1]["metrics"]
             self.assertNotIn("gex_reference", metrics)
             self.assertEqual(metrics["spx_gex_pct_1y"], 100)
+
+
+class ChainTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.fromisoformat("2026-12-22T18:00:00-05:00")
+        self.days, self.close = daily.session_window(self.now)
+        self.day = self.days[-1]
+        self.quotes = {"^GSPC": {"price": 6000, "date": self.day}, "^IRX": {"price": 4.3}}
+        self.enterContext(patch.object(daily, "fetch_pc_ratios", return_value={}))
+        self.cboe = self.enterContext(patch.object(daily.requests, "get"))
+        self.yahoo = self.enterContext(patch.object(update.yf, "Ticker"))
+        self.spy = self.enterContext(patch.object(update, "compute_gex_fallback_spy_yf",
+                                                 return_value={"spy_net_gex_b": 1.5}))
+
+    def yahoo_prices(self):
+        # Matched 20% volatility, 4.3% short rate, 1.3% yield, Dec 31 PM.
+        def row(symbol, strike, price):
+            return {"contractSymbol": symbol, "strike": strike, "openInterest": 10000,
+                    "bid": price - 0.01, "ask": price + 0.01, "lastPrice": 0, "impliedVolatility": 0}
+
+        stock = self.yahoo.return_value
+        stock.options = ("2026-12-21", "2026-12-31", "2028-04-21")
+        stock.option_chain.return_value = SimpleNamespace(
+            calls=pd.DataFrame([row("SPXW261231C06100000", 6100, 37.06858037096)]),
+            puts=pd.DataFrame([row("SPXW261231P05900000", 5900, 33.37738447814)]))
+        return stock.option_chain.return_value
+
+    def select(self, cached=None):
+        return update.select_gex(self.now, self.day, self.quotes, cached or {}, self.close)
+
+    def test_forbidden_once_then_yahoo_matches_analytic_crossing_and_cannot_archive(self):
+        self.cboe.return_value = daily.requests.Response()
+        self.cboe.return_value.status_code = 403
+        self.cboe.return_value.reason = "Forbidden"
+        self.yahoo_prices()
+        with redirect_stdout(StringIO()) as log:
+            result = self.select()
+        self.assertIn("[WARN] Cboe SPX chain: 403", log.getvalue())
+        self.cboe.assert_called_once()
+        self.yahoo.assert_called_once_with("^SPX")
+        self.yahoo.return_value.option_chain.assert_called_once_with("2026-12-31")
+        self.assertEqual(result["gex_source"], update.YAHOO_SOURCE)
+        self.assertEqual(result["spx_net_gex_b"], .03)
+        # Equal OI and vol imply sqrt(K1*K2)*exp(-(r-q+vol^2/2)*T).
+        self.assertAlmostEqual(result["spx_gamma_flip"], 5991.843333, delta=.06)
+        self.assertEqual(result["spx_flip_coverage_pct"], 100)
+        self.assertEqual(result["spx_last_trade_et"], self.close.isoformat())
+        self.assertEqual(result["spx_chain_as_of_et"], self.now.isoformat())
+        self.spy.assert_not_called()
+        hist = empty_history()
+        for item in (result, dict(result, gex_source=daily.CBOE_SOURCE, spx_gex_stale=True),
+                     dict(result, gex_source="unknown")):
+            daily.daily_metrics(hist, self.days, self.close, item)
+            self.assertEqual(hist["gex"], [])
+        daily.daily_metrics(hist, self.days, self.close, dict(result, gex_source=daily.CBOE_SOURCE))
+        self.assertEqual(hist["gex"], [{"date": self.day, "val": .03}])
+
+    def test_zero_gamma_warns_then_yahoo_uses_history_when_quote_missing(self):
+        self.yahoo_prices()
+        self.quotes.clear()
+        self.yahoo.return_value.history.return_value = pd.DataFrame(
+            {"Close": [5800, 6000]}, index=pd.to_datetime(["2026-12-21", self.day]))
+        self.cboe.return_value.status_code = 200
+        self.cboe.return_value.json.return_value = {
+            "timestamp": self.now.isoformat(),
+            "data": {"current_price": 6000, "last_trade_time": self.close.isoformat(),
+                     "options": [dict(GammaFlipTests.call, gamma=0), dict(GammaFlipTests.put, gamma=None)]}}
+        with redirect_stdout(StringIO()) as log:
+            result = self.select()
+        self.assertIn("[WARN] Cboe SPX chain returned zero valid gamma exposure", log.getvalue())
+        self.cboe.assert_called_once()
+        self.yahoo.return_value.history.assert_called_once_with(period="5d")
+        self.assertEqual(result["gex_source"], update.YAHOO_SOURCE)
+        self.assertEqual(result["spx_net_gex_b"], .03)
+        self.assertAlmostEqual(result["spx_gamma_flip"], 5991.843333, delta=.06)
+        self.spy.assert_not_called()
+
+    def test_midpoint_spread_intrinsic_and_vendor_iv_guards(self):
+        row = {"bid": 1, "ask": 65, "impliedVolatility": 0, "lastPrice": 12}
+        self.assertIsNone(update.yahoo_iv(row, 6000, 6000, .1, True))
+        row.update(bid=0, ask=0, impliedVolatility=.2)
+        self.assertIsNone(update.yahoo_iv(row, 6012, 6000, .1, True))
+        self.assertIsNone(update.yahoo_iv(row, 6000, 6012, .1, False))
+        self.assertEqual(update.yahoo_iv(dict(row, bid=.5), 6012, 6000, .1, True), .2)
+        self.assertEqual(update.yahoo_iv(dict(row, lastPrice=12.01), 6012, 6000, .1, True), .2)
+
+    def test_yahoo_observation_time_450_day_limit_and_intraday_settlement(self):
+        chain = self.yahoo_prices()
+        boundary = self.now.date() + timedelta(days=450)
+        self.yahoo.return_value.options = (boundary.isoformat(), (boundary + timedelta(days=1)).isoformat())
+        now = self.now.replace(hour=14)
+        result = update.compute_spx_gex_from_yfinance_spx(now, self.day, self.quotes)
+        self.assertEqual(result["spx_last_trade_et"], now.isoformat())
+        self.yahoo.return_value.option_chain.assert_called_once_with(boundary.isoformat())
+        row = chain.calls.iloc[0].to_dict()
+        row.update(bid=0, ask=0, impliedVolatility=.2, lastPrice=2)
+        for root in ("SPX", "SPXO", "SPXW"):
+            row["contractSymbol"] = root + "261222C06100000"
+            self.assertEqual(bool(update.yahoo_contract(row, 6000, now.timestamp(), .043)), root == "SPXW")
+
+    def test_yahoo_dirty_iv_bad_dates_and_last_trade_guards(self):
+        chain = self.yahoo_prices()
+        for iv, last in [(0., 1), (.00001, 1), (.2, 0), (2.51, 2), (.2, 2)]:
+            for frame in [chain.calls, chain.puts]:
+                frame["bid"] = frame["ask"] = 0
+                frame["impliedVolatility"] = iv
+                frame["lastPrice"] = last
+            result = update.compute_spx_gex_from_yfinance_spx(self.now, self.day, self.quotes)
+            if iv == .2 and last:
+                self.assertAlmostEqual(result["spx_gamma_flip"], 5991.84, delta=.06)
+            else:
+                self.assertEqual(result, {})
+        for day in ("2026-12-21", "2026-12-23"):
+            self.quotes["^GSPC"]["date"] = day
+            self.assertFalse(update.compute_spx_gex_from_yfinance_spx(self.now, self.day, self.quotes))
+
+
+class CacheTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime.fromisoformat("2026-12-22T15:45:00-05:00")
+        self.days, _ = daily.session_window(self.now)
+        self.day = self.days[-1]
+        self.close = datetime.fromisoformat(self.day + "T16:00:00-05:00")
+        self.metrics = {"daily_as_of": self.day, "spx_net_gex_b": 0, "spx_gamma_flip": 6000, "spx_gamma_flip_dist_pct": 0,
+                        "spx_flip_status": "estimated", "spx_flip_coverage_pct": 100,
+                        "gex_source": daily.CBOE_SOURCE, "spx_last_trade_et": self.close.isoformat(),
+                        "spx_chain_as_of_et": (self.close + timedelta(minutes=15)).isoformat()}
+        self.cboe = self.enterContext(patch.object(update, "compute_spx_gex_from_cboe", return_value={}))
+        self.yahoo = self.enterContext(patch.object(update, "compute_spx_gex_from_yfinance_spx", return_value={}))
+        self.spy = self.enterContext(patch.object(update, "compute_gex_fallback_spy_yf",
+                                                 return_value={"spy_net_gex_b": .5}))
+
+    def select(self, now, previous):
+        days, close = daily.session_window(now)
+        snapshot = {"schema_version": 2, "metrics": previous}
+        return update.select_gex(now, days[-1], {}, snapshot, close)
+
+    def test_stale_keeps_original_timestamps_without_sliding_ttl_or_splicing(self):
+        old = self.now - timedelta(hours=6)
+        previous = dict(self.metrics, spx_last_trade_et=old.isoformat(), spx_chain_as_of_et=old.isoformat(),
+                        spy_net_gex_b=5, gex_reference={"rank": 100})
+        result = self.select(self.now, previous)
+        self.assertTrue(result["spx_gex_stale"])
+        self.assertIn("最近有效快照", result["spx_gex_stale_reason"])
+        self.assertNotIn("spy_net_gex_b", result)
+        self.assertNotIn("gex_reference", result)
+        self.assertEqual({k: result[k] for k in self.metrics if k != "daily_as_of"},
+                         {k: previous[k] for k in self.metrics if k != "daily_as_of"})
+        self.spy.assert_not_called()
+        self.assertEqual(self.select(self.now + timedelta(seconds=1), result), {"spy_net_gex_b": .5})
+        self.yahoo.return_value = {"spx_net_gex_b": 2, "spx_flip_status": "insufficient_inputs"}
+        self.assertEqual(self.select(self.now, previous), self.yahoo.return_value)
+
+    def test_intraday_prefers_recent_same_day_cboe_before_yahoo_to_prevent_0dte_whipsaw(self):
+        recent = self.now - timedelta(hours=2)
+        same_day_cboe = dict(self.metrics, spx_net_gex_b=-16.0, spx_last_trade_et=recent.isoformat(),
+                             spx_chain_as_of_et=recent.isoformat())
+        self.yahoo.return_value = {"spx_net_gex_b": 10.2, "gex_source": update.YAHOO_SOURCE}
+        retained = self.select(self.now, same_day_cboe)
+        self.assertTrue(retained["spx_gex_stale"])
+        self.assertEqual(retained["spx_net_gex_b"], -16.0)
+        self.yahoo.assert_not_called()
+        # Once older than 2 hours (or from a prior day/Yahoo source), fall through to live Yahoo ^SPX.
+        expired = dict(same_day_cboe, spx_chain_as_of_et=(recent - timedelta(seconds=1)).isoformat())
+        self.assertEqual(self.select(self.now, expired), self.yahoo.return_value)
+        prior_day = dict(same_day_cboe, spx_chain_as_of_et="2026-12-21T15:50:00-05:00")
+        self.assertEqual(self.select(self.now.replace(hour=10, minute=0), prior_day), self.yahoo.return_value)
+        yahoo_cached = dict(same_day_cboe, gex_source=update.YAHOO_SOURCE)
+        self.assertEqual(self.select(self.now, yahoo_cached), self.yahoo.return_value)
+
+    def test_overnight_expiry_invalid_and_future_snapshots(self):
+        after = datetime.fromisoformat("2026-12-22T16:31:00-05:00")
+        previous = dict(self.metrics, spx_chain_as_of_et=(after - timedelta(hours=24)).isoformat())
+        self.assertTrue(self.select(after, previous)["spx_gex_stale"])
+        self.assertEqual(self.select(after + timedelta(seconds=1), previous), {"spy_net_gex_b": .5})
+        for stamp in ("2026-12-18T16:10:00-05:00", after.isoformat(), "bad", "2026-12-22", None):
+            item = dict(self.metrics, spx_chain_as_of_et=stamp)
+            self.assertEqual(self.select(self.now, item), {"spy_net_gex_b": .5})
+        for version, day in [(1, self.day), (2, "2026-12-22")]:
+            snapshot = {"schema_version": version, "metrics": previous}
+            self.assertFalse(update.retain_recent_spx_gex(after, day, snapshot))
+
+    def test_regular_session_boundary_uses_tighter_limit(self):
+        snapshot = {"schema_version": 2, "metrics": self.metrics}
+        for hour, minute in [(9, 40), (16, 30)]:
+            now = self.now.replace(hour=hour, minute=minute)
+            self.metrics["spx_chain_as_of_et"] = (now - timedelta(hours=7)).isoformat()
+            self.assertEqual(update.retain_recent_spx_gex(now, self.day, snapshot), {})
+            outside = now + timedelta(minutes=-1 if hour == 9 else 1)
+            self.assertTrue(update.retain_recent_spx_gex(outside, self.day, snapshot)["spx_gex_stale"])
+
+    def test_quiet_reuses_only_verified_closes_and_never_during_capture(self):
+        for now in (self.close + timedelta(hours=4), self.now.replace(hour=9, minute=39)):
+            cached = self.select(now, self.metrics)
+            self.assertEqual(cached["spx_chain_as_of_et"], self.metrics["spx_chain_as_of_et"])
+            self.assertNotIn("spx_gex_stale", cached)
+        self.cboe.assert_not_called()
+        self.yahoo.assert_not_called()
+        for item in [dict(self.metrics, spx_gex_stale=True), dict(self.metrics, gex_source=update.YAHOO_SOURCE),
+                     dict(self.metrics, daily_as_of=self.days[-2]),
+                     dict(self.metrics, spx_last_trade_et=(self.close - timedelta(minutes=1)).isoformat())]:
+            self.assertTrue(self.select(self.now.replace(hour=9, minute=30), item)["spx_gex_stale"])
+        self.assertTrue(self.select(self.close + timedelta(hours=2), self.metrics)["spx_gex_stale"])
+        self.assertEqual(self.cboe.call_count, 5)
+        self.assertEqual(self.yahoo.call_count, 5)
+        friday = datetime.fromisoformat("2026-12-25T12:00:00-05:00")
+        holiday = dict(self.metrics, daily_as_of="2026-12-24", spx_chain_as_of_et="2026-12-24T13:15:00-05:00",
+                       spx_last_trade_et="2026-12-24T13:00:00-05:00")
+        for offset in (0, 1, 2):
+            self.assertNotIn("spx_gex_stale", self.select(friday + timedelta(days=offset), holiday))
+        self.assertEqual(self.cboe.call_count, 5)
+
+    def test_eod_read_from_v2_without_requests_and_reject_wrong_day(self):
+        curve = {"date": self.day, "y2": 4.0, "y10": 4.2, "spread_bp": 20.0}
+        m = {"daily_as_of": self.day, "cor1m": 0, "dspx": 35.5}
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(update, "datetime", wraps=datetime) as clock,
+              patch.object(update, "download_quotes", side_effect=lambda *_: ({"^VIX": {}}, {}, 20)),
+              patch.object(update, "load_history", return_value=empty_history()),
+              patch.object(daily, "fetch_pc_ratios", return_value={}),
+              patch.object(update, "gex_reference", return_value=None),
+              patch.object(daily.requests, "get") as get,
+              patch.object(update, "write_json") as write):
+            clock.now.return_value = self.now
+            path = Path(folder) / "data.json"
+            daily.write_json(path, {"schema_version": 2, "metrics": m, "treasury": curve})
+            update.main(snapshot_path=path)
+            output = write.call_args.args[1]
+            self.assertEqual(output["treasury"], curve)
+            self.assertEqual(output["metrics"]["cor1m"], 0)
+            self.assertEqual(output["metrics"]["dspx_vix_ratio"], 1.775)
+            get.assert_not_called()
+            with (patch.object(update, "fetch_index", return_value=None) as index,
+                  patch.object(update, "fetch_treasury", return_value={}) as treasury):
+                update.main(snapshot_path=path)
+                index.assert_not_called()
+                treasury.assert_not_called()
+                update.main()
+                self.assertEqual(index.call_args_list, [call("COR1M", self.day), call("DSPX", self.day)])
+                treasury.assert_called_once_with(self.day)
+            self.assertIsNone(daily.cached_treasury(output, self.days[-2]))
+            for invalid in [dict(curve, y2="nan"), dict(curve, date="2026-12-22"), dict(curve, spread_bp=None)]:
+                self.assertIsNone(daily.cached_treasury(dict(output, treasury=invalid), self.day))
+            daily.write_json(path, {"schema_version": 1, "metrics": m})
+            self.assertEqual(daily.load_snapshot(path), {})
+            path.write_bytes(b"{")
+            self.assertEqual(daily.load_snapshot(path), {})
+
+    def test_capture_rechecks_pc_and_archives_only_fresh_cboe_on_disk(self):
+        now = self.close + timedelta(hours=2)
+        cached = dict(self.metrics, pc_last_checked_utc=(now - timedelta(minutes=10)).isoformat())
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(update, "datetime", wraps=datetime) as clock,
+              patch.object(update, "download_quotes", side_effect=lambda *_: ({"^VIX": {}}, {}, 20)),
+              patch.object(update, "fetch_index", return_value=None),
+              patch.object(update, "fetch_treasury", return_value={}),
+              patch.object(update, "gex_reference", return_value=None),
+              patch.object(daily, "fetch_pc_ratios", return_value={}) as fetch):
+            clock.now.return_value = now
+            path = Path(folder) / "data.json"
+            history = path.with_name("history.json")
+            daily.write_json(path, {"schema_version": 2, "metrics": cached})
+            update.main(path)
+            self.assertIn(call(self.day), fetch.call_args_list)
+            self.assertTrue(daily.load_snapshot(path)["metrics"]["spx_gex_stale"])
+            self.assertEqual(daily.load_history(history)["gex"], [])
+            self.yahoo.return_value = dict(self.metrics, gex_source=update.YAHOO_SOURCE)
+            update.main(path)
+            self.assertNotIn("spx_gex_stale", daily.load_snapshot(path)["metrics"])
+            self.assertEqual(daily.load_history(history)["gex"], [])
+            self.cboe.return_value = dict(self.metrics, spx_net_gex_b=-3)
+            update.main(path)
+            self.assertEqual(daily.load_snapshot(path)["metrics"]["gex_source"], daily.CBOE_SOURCE)
+            self.assertEqual(daily.load_history(history)["gex"], [{"date": self.day, "val": -3}])
+
+    @patch("daily_data.fetch_pc_ratios")
+    def test_unpublished_pc_throttle_preserves_partial_rows_and_check_time(self, fetch):
+        hist = empty_history()
+        for key in daily.PC_NAMES.values():
+            hist[key] = [{"date": d, "val": 1} for d in self.days[-5:-1]]
+        fetch.return_value = {"pc_equity": 1.5}
+        first = daily.daily_metrics(hist, self.days, None, {}, now=self.now)
+        fetch.assert_called_once_with(self.day)
+        fetch.reset_mock()
+        second = daily.daily_metrics(hist, self.days, None, {}, cached=first, now=self.now + timedelta(minutes=49))
+        self.assertEqual(second["pc_equity_5dma"], 1.1)
+        self.assertEqual(second["pc_last_checked_utc"], first["pc_last_checked_utc"])
+        self.assertNotIn("pc_total_5dma", second)
+        fetch.assert_not_called()
+        fetch.return_value = {"pc_total": .5, "pc_index": .25}
+        last = daily.daily_metrics(hist, self.days, None, {}, cached=second, now=self.now + timedelta(minutes=50))
+        fetch.assert_called_once_with(self.day)
+        self.assertEqual(last["pc_total_5dma"], .9)
+        self.assertEqual(last["pc_index_5dma"], .85)
+        self.assertEqual(len(hist["pc_equity"]), 4)
+
+
+class TransportTests(unittest.TestCase):
+    @patch("daily_data._CBOE_SESSION", None)
+    @patch("daily_data.requests.Session")
+    def test_cboe_reuses_one_lazy_session(self, session):
+        session.assert_not_called()
+        daily.get_cboe(update.SPX_URL)
+        daily.get_cboe(daily.CBOE_DAILY)
+        session.assert_called_once_with()
+        self.assertEqual(session.return_value.get.call_count, 2)
+
+    @patch("daily_data.sleep")
+    @patch("daily_data.requests.get")
+    def test_cboe_backoff_limit_and_non_retryable_codes(self, get, sleep):
+        def response(status, retry=None):
+            item = daily.requests.Response()
+            item.status_code = status
+            if retry:
+                item.headers["Retry-After"] = retry
+            return item
+
+        get.side_effect = [daily.requests.Timeout(), response(200), response(429, "3"), response(200)]
+        self.assertEqual(daily.get_cboe(update.SPX_URL).status_code, 200)
+        self.assertEqual(daily.get_cboe(update.SPX_URL).status_code, 200)
+        self.assertEqual(sleep.call_args_list, [call(1), call(3)])
+        for status in (502, 503, 504):
+            get.reset_mock()
+            get.side_effect = [response(status), response(status)]
+            with self.assertRaises(daily.requests.HTTPError):
+                daily.get_cboe(update.SPX_URL)
+            self.assertEqual(get.call_count, 2)
+        for status in (401, 403, 404, 500, 429):
+            get.reset_mock()
+            get.side_effect = [response(status, "45")]
+            with self.assertRaises(daily.requests.HTTPError):
+                daily.get_cboe(update.SPX_URL)
+            get.assert_called_once()
+
+    @patch.object(update.yf, "set_tz_cache_location", create=True)
+    @patch.object(update.yf, "download")
+    def test_missing_and_all_nan_tickers_retried_once_in_one_thread(self, download, location):
+        days, _ = session("2026-12-22T23:00+00:00")
+        index = pd.to_datetime(days[-60:])
+        raw = pd.DataFrame({(t, "Close"): list(range(10, 70)) for t in update.ALL_TICKERS if t != "LLY"},
+                           index=index)
+        raw[("AAPL", "Close")] = float("nan")
+        retry = pd.DataFrame({(t, "Close"): list(range(20, 80)) for t in ("AAPL", "LLY")}, index=index)
+        download.side_effect = [raw, retry]
+        quotes, metrics, _ = update.download_quotes(days, days[-1])
+        location.assert_called_once()
+        self.assertEqual(Path(location.call_args.args[0]).parent, Path(tempfile.gettempdir()))
+        self.assertIn(str(os.getpid()), location.call_args.args[0])
+        self.assertFalse(download.call_args_list[0].kwargs["threads"])
+        self.assertEqual(download.call_count, 2)
+        self.assertEqual(download.call_args.args[0], ["AAPL", "LLY"])
+        self.assertFalse(download.call_args.kwargs["threads"])
+        self.assertEqual(len(quotes), 33)
+        self.assertEqual(quotes["LLY"]["price"], 79)
+        self.assertEqual(quotes["AAPL"]["price"], 79)
+        self.assertEqual(metrics["tech_below_ma20"], 0)
 
 
 if __name__ == "__main__":

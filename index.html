@@ -809,20 +809,22 @@ function applyReference() {
 
 function renderSource(simulation) {
   const m = live?.metrics || {};
+  const stale = !simulation && m.spx_gex_stale === true && finite(m.spx_net_gex_b);
   renderReference(m, simulation);
   const badge = document.getElementById("dataSourceBadge");
   const partial = sliders.some(el => !finite(displayed[el.id.slice(3)]));
-  badge.className = simulation || partial || !live ? "badge-amber" : "badge-green";
+  badge.className = simulation || partial || stale || !live ? "badge-amber" : "badge-green";
   if (simulation) badge.textContent = "● 情景模拟 · 非实盘";
   else if (loading) badge.textContent = "● 正在同步";
   else if (!live) badge.textContent = "● 同步失败 · 请重试";
+  else if (stale) badge.textContent = partial ? "● 已同步 · 部分指标缺失 · GEX 沿用缓存" : "● 已同步 · GEX 沿用缓存";
   else badge.textContent = partial ? "● 已同步 · 部分指标缺失" : "● 已同步 data.json";
 
   dailyAsOf.textContent = "日线截至 " + (m.daily_as_of || "--") + "（美东）";
   updatedAt.textContent = "行情更新 " + (live?.updated || "--");
   gexSourceTag.textContent = displayed.referenceDay ? "模拟分位采用 SqueezeMetrics · " + displayed.referenceDay :
     simulation ? "GEX 来源：模拟" :
-    finite(m.spx_net_gex_b) ? "GEX 来源：" + (m.gex_source || "SPX") + " · 标的 " +
+    finite(m.spx_net_gex_b) ? "GEX 来源：" + (m.gex_source || "SPX") + (stale ? "（缓存沿用）" : "") + " · 标的 " +
       (m.spx_last_trade_et ? String(m.spx_last_trade_et).slice(0, 16).replace("T", " ") + " ET" : "--") :
     finite(m.spy_net_gex_b) ? "SPX 暂缺 · SPY 参考 " + dollars(m.spy_net_gex_b) + "（不计入）" : "SPX GEX 暂缺";
   gammaFlipPrice.textContent = simulation ? "模拟距离" : fmt(m.spx_gamma_flip, 1, " (SPX)");
@@ -834,6 +836,10 @@ function renderSource(simulation) {
   };
   const chainTime = m.spx_chain_as_of_et ? " · 期权链 " + String(m.spx_chain_as_of_et).slice(0, 16).replace("T", " ") + " ET" : "";
   flipNote.textContent = simulation ? "" : (flipMessages[m.spx_flip_status] || "") + chainTime;
+  if (!simulation && typeof m.gex_source === "string" && m.gex_source.includes("Yahoo")) {
+    flipNote.textContent += " · Yahoo 临期持仓量可能不全，仅供参考";
+  }
+  if (stale) flipNote.textContent += " · " + (m.spx_gex_stale_reason || "实时 SPX 期权链暂不可用，沿用最近有效快照");
   if (!simulation && m.spx_last_trade_et && m.spx_chain_as_of_et &&
       String(m.spx_last_trade_et).slice(0, 10) !== String(m.spx_chain_as_of_et).slice(0, 10)) {
     flipNote.textContent += "。SPX 沿用上一交易日点位，非同步报价。";
