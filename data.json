@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-22 14:59 SGT",
+  "updated_at": "2026-12-22 20:20 SGT",
   "quotes": {
     "AAPL": {
       "price": 342.01,
@@ -110,8 +110,8 @@
       "pct": -0.07
     },
     "^VIX": {
-      "price": 17.0,
-      "pct": -2.24
+      "price": 17.72,
+      "pct": 4.24
     },
     "^VIX9D": {
       "price": 14.83,
@@ -135,12 +135,12 @@
     }
   },
   "metrics": {
-    "vix_zscore": -0.77,
+    "vix_zscore": -0.61,
     "tech_below_ma20": 2,
     "spx_net_gex_b": 0.01,
     "gex_source": "SPY Option Chain (yfinance Fallback)",
-    "spx_gamma_flip": 7384.5,
-    "spx_gamma_flip_dist_pct": -0.48,
+    "spx_gamma_flip": 7424.7,
+    "spx_gamma_flip_dist_pct": -1.02,
     "pc_equity_5dma": 0.62,
     "pc_total_5dma": 0.69
   }
