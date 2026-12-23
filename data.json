@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-23 09:17 SGT",
+  "updated_at": "2026-12-23 09:42 SGT",
   "quotes": {
     "^GSPC": {
       "price": 7318.07,
@@ -59,38 +59,38 @@
     "vix_history_days": 60,
     "tech_below_ma20": null,
     "cor1m": 13.15,
-    "spx_net_gex_b": -1.0,
+    "spx_chain_as_of_et": "2026-12-22T20:04:41-05:00",
+    "spx_last_trade_et": "2026-12-22T16:14:59-05:00",
     "gex_source": "Cboe SPX 延迟期权链",
-    "spx_flip_coverage_pct": 99.58,
     "spx_flip_status": "estimated",
+    "spx_net_gex_b": -1.0,
     "spx_gamma_flip": 7320.3,
     "spx_gamma_flip_dist_pct": -0.03,
-    "spx_last_trade_et": "2026-12-22T16:14:59-05:00",
-    "spx_chain_as_of_et": "2026-12-22T20:04:41-05:00",
+    "spx_flip_coverage_pct": 99.58,
     "daily_as_of": "2026-12-22",
-    "pc_last_checked_utc": "2026-12-23T01:17:57.293565+00:00",
     "pc_reports": {
       "2026-12-16": {
+        "pc_equity": 0.69,
         "pc_total": 1.04,
-        "pc_index": 1.17,
-        "pc_equity": 0.69
+        "pc_index": 1.17
       },
       "2026-12-17": {
+        "pc_equity": 0.58,
         "pc_total": 0.73,
-        "pc_index": 0.81,
-        "pc_equity": 0.58
+        "pc_index": 0.81
       },
       "2026-12-18": {
+        "pc_equity": 0.52,
         "pc_total": 0.74,
-        "pc_index": 0.86,
-        "pc_equity": 0.52
+        "pc_index": 0.86
       },
       "2026-12-21": {
+        "pc_equity": 0.57,
         "pc_total": 0.76,
-        "pc_index": 0.87,
-        "pc_equity": 0.57
+        "pc_index": 0.87
       }
     },
+    "pc_last_checked_utc": "2026-12-23T01:17:57.293565+00:00",
     "gex_history_days": 0,
     "pc_equity_history_days": 4,
     "pc_total_history_days": 4,
