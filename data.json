@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-23 09:49 SGT",
+  "updated_at": "2026-12-23 11:46 SGT",
   "quotes": {
     "^GSPC": {
       "price": 7318.07,
@@ -59,6 +59,8 @@
     "vix_history_days": 60,
     "tech_below_ma20": null,
     "cor1m": 13.15,
+    "dspx": 35.43,
+    "dspx_vix_ratio": 2.042,
     "spx_chain_as_of_et": "2026-12-22T20:04:41-05:00",
     "spx_last_trade_et": "2026-12-22T16:14:59-05:00",
     "gex_source": "Cboe SPX 延迟期权链",
@@ -88,13 +90,21 @@
         "pc_equity": 0.57,
         "pc_total": 0.76,
         "pc_index": 0.87
+      },
+      "2026-12-22": {
+        "pc_total": 0.89,
+        "pc_index": 1.04,
+        "pc_equity": 0.57
       }
     },
-    "pc_last_checked_utc": "2026-12-23T01:17:57.293565+00:00",
+    "pc_last_checked_utc": "2026-12-23T03:46:29.440967+00:00",
     "gex_history_days": 0,
-    "pc_equity_history_days": 4,
-    "pc_total_history_days": 4,
-    "pc_index_history_days": 4,
+    "pc_equity_history_days": 5,
+    "pc_equity_5dma": 0.586,
+    "pc_total_history_days": 5,
+    "pc_total_5dma": 0.832,
+    "pc_index_history_days": 5,
+    "pc_index_5dma": 0.95,
     "gex_reference": {
       "source": "SqueezeMetrics",
       "start": "2025-12-22",
