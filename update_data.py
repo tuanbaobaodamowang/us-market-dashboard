@@ -468,6 +468,44 @@ def process_cache():
     )
 
 
+def fetch_stooq_quote(ticker, days):
+    """Yahoo 失败时的兜底数据源：Stooq 免费日线 CSV，降低 GitHub IP 限流影响。"""
+    if ticker.startswith("^"):
+        return None
+    sym = ticker.lower().replace(".", "-") + ".us"
+    url = f"https://stooq.com/q/d/l/?s={sym}&i=d"
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        if resp.status_code != 200 or "No data" in resp.text:
+            return None
+        lines = [line.strip() for line in resp.text.splitlines() if line.strip()]
+        if len(lines) < 3:
+            return None
+        rows = []
+        for line in lines[1:]:
+            parts = line.split(",")
+            if len(parts) < 5:
+                continue
+            stamp = parts[0]
+            close_val = number(parts[4])
+            if close_val is not None and close_val > 0:
+                rows.append((stamp, close_val))
+        if len(rows) < 2:
+            return None
+        _, prev_price = rows[-2]
+        latest_day, latest_price = rows[-1]
+        if latest_day < days[-1]:
+            return None
+        return {
+            "price": round(latest_price, 2),
+            "pct": round((latest_price / prev_price - 1) * 100, 2),
+            "date": latest_day,
+            "src": "stooq",
+        }
+    except Exception:
+        return None
+
+
 def download_extended_quotes(tickers, base_quotes):
     """在盘前/盘后/夜盘时段拉取最新成交价（5m, prepost=True），覆盖展示价格但不改动日线指标。"""
     if not tickers:
@@ -539,6 +577,15 @@ def download_quotes(days, local_date, previous_quotes=None):
             {"vix_zscore": None, "vix_history_days": 0, "tech_below_ma20": None},
             None,
         )
+
+    missing_equities = [t for t in EQUITY_TICKERS if not t.startswith("^") and t not in quotes]
+    if missing_equities:
+        print(f"[INFO] Falling back to Stooq for {len(missing_equities)} equities/ETFs")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = pool.map(lambda t: (t, fetch_stooq_quote(t, days)), missing_equities)
+            for ticker, q in results:
+                if q is not None:
+                    quotes[ticker] = q
 
     if isinstance(previous_quotes, dict):
         for ticker in ALL_TICKERS:
