@@ -14,9 +14,7 @@ import requests
 from bs4 import BeautifulSoup
 
 NY = ZoneInfo("America/New_York")
-# Long-dated SPX contracts extend beyond the default one-year forward calendar.
 NYSE = xcals.get_calendar("XNYS", end=f"{date.today().year + 10}-12-31")
-# Allow for the options session and delayed publication. Stop before overnight trading.
 CLOSE_BUFFER = timedelta(minutes=90)
 HISTORY_FILE = Path("history.json")
 CBOE_SOURCE = "Cboe SPX 延迟期权链"
@@ -61,7 +59,6 @@ def number(value):
 
 
 def parse_gex_reference(text, days):
-    """Rank the provider's own latest observation. Never combine it with local SPX GEX."""
     expected = set(days)
     if len(days) != 252 or len(expected) != 252 or days != sorted(days):
         raise ValueError("Expected 252 distinct ordered sessions")
@@ -77,23 +74,33 @@ def parse_gex_reference(text, days):
     if len(values) != len(days):
         raise ValueError(f"Only {len(values)}/252 matched sessions through {days[-1]}")
     rank = sum(value <= values[days[-1]] for value in values.values())
-    return {"source": "SqueezeMetrics", "start": days[0], "as_of": days[-1],
-            "sessions": len(days), "rank": rank, "percentile": round(100 * rank / len(days), 2)}
+    return {
+        "source": "SqueezeMetrics",
+        "start": days[0],
+        "as_of": days[-1],
+        "sessions": len(days),
+        "rank": rank,
+        "percentile": round(100 * rank / len(days), 2),
+    }
 
 
 def gex_reference(days, snapshot=Path("data.json")):
-    """Reuse only the current summary across scheduled runs. Never archive source rows."""
     if snapshot.exists():
         try:
             cached = json.loads(snapshot.read_text(encoding="utf-8"))["metrics"]["gex_reference"]
             rank = cached["rank"]
-            if (cached["source"] == "SqueezeMetrics" and cached["as_of"] == days[-1]
-                    and cached["start"] == days[0] and cached["sessions"] == len(days) == 252
-                    and type(rank) is int and 1 <= rank <= 252
-                    and cached["percentile"] == round(100 * rank / 252, 2)):
+            if (
+                cached["source"] == "SqueezeMetrics"
+                and cached["as_of"] == days[-1]
+                and cached["start"] == days[0]
+                and cached["sessions"] == len(days) == 252
+                and type(rank) is int
+                and 1 <= rank <= 252
+                and cached["percentile"] == round(100 * rank / 252, 2)
+            ):
                 return cached
         except (OSError, ValueError, TypeError, KeyError):
-            pass  # A missing or unreadable optional cache is a cache miss.
+            pass
     try:
         response = requests.get(GEX_REFERENCE_URL, timeout=15)
         response.raise_for_status()
@@ -126,7 +133,7 @@ def get_cboe(url, **kwargs):
             retry = number(response.headers.get("Retry-After"))
             if retry is not None:
                 if retry > 5:
-                    response.raise_for_status()  # Don't retry earlier than the server permits.
+                    response.raise_for_status()
                     return response
                 delay = max(1.0, retry)
         sleep(delay)
@@ -135,8 +142,7 @@ def get_cboe(url, **kwargs):
 def load_snapshot(path=Path("data.json")):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if (isinstance(data, dict) and data.get("schema_version") == 2
-                and isinstance(data.get("metrics"), dict)):
+        if isinstance(data, dict) and data.get("schema_version") == 2 and isinstance(data.get("metrics"), dict):
             return data
     except (OSError, ValueError):
         pass
@@ -173,7 +179,6 @@ def fetch_index(symbol, day):
 
 
 def parse_pc_ratios(html, day):
-    # The site may serve the last available date even for a dated request.
     doc = BeautifulSoup(html, "html.parser")
     field = doc.select_one('input[placeholder="yyyy/mm/dd"]')
     if not field or datetime.strptime(field.get("value", ""), "%d %B %Y").date().isoformat() != day:
@@ -199,14 +204,17 @@ def fetch_pc_ratios(day):
 
 
 def fetch_treasury(day):
-    """Use the same dated Treasury par curve for both legs, including across month-end."""
     end = date.fromisoformat(day)
     for month in (end, end.replace(day=1) - timedelta(days=1)):
         try:
-            response = requests.get(TREASURY, params={
-                "data": "daily_treasury_yield_curve",
-                "field_tdr_date_value_month": month.strftime("%Y%m"),
-            }, timeout=20)
+            response = requests.get(
+                TREASURY,
+                params={
+                    "data": "daily_treasury_yield_curve",
+                    "field_tdr_date_value_month": month.strftime("%Y%m"),
+                },
+                timeout=20,
+            )
             response.raise_for_status()
             curves = {}
             for row in ElementTree.fromstring(response.content).findall(".//{*}properties"):
@@ -219,8 +227,12 @@ def fetch_treasury(day):
                 stamp = max(curves)
                 y2, y10 = curves[stamp]
                 if (end - date.fromisoformat(stamp)).days <= 7:
-                    return {"date": stamp, "y2": y2, "y10": y10,
-                            "spread_bp": round((y10 - y2) * 100, 2)}
+                    return {
+                        "date": stamp,
+                        "y2": y2,
+                        "y10": y10,
+                        "spread_bp": round((y10 - y2) * 100, 2),
+                    }
                 break
         except (requests.RequestException, ElementTree.ParseError, ValueError) as exc:
             print(f"[WARN] Treasury: {exc}")
@@ -229,14 +241,12 @@ def fetch_treasury(day):
 
 
 def load_history(path=None):
-    # Fail the job on corrupt JSON rather than replacing the existing series.
     path = path or HISTORY_FILE
     hist = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if hist.get("version") == 2:
         return hist
     if "version" in hist:
         raise ValueError("Unsupported history version")
-    # Old rows mix UTC snapshots, SPY estimates and individual stock proxies.
     return {"version": 2, "legacy": hist, "gex": [], **{k: [] for k in PC_NAMES.values()}}
 
 
@@ -252,14 +262,16 @@ def eligible_close(gex, day, close):
         stamp = datetime.fromisoformat(gex["spx_last_trade_et"])
     except (KeyError, TypeError, ValueError):
         return None
-    if (stamp.tzinfo and stamp.astimezone(NY).date().isoformat() == day
-            and close <= stamp <= close + timedelta(minutes=30)):
+    if (
+        stamp.tzinfo
+        and stamp.astimezone(NY).date().isoformat() == day
+        and close <= stamp <= close + timedelta(minutes=30)
+    ):
         return number(gex.get("spx_net_gex_b"))
     return None
 
 
 def backfill_reports(series, days, cached, now, metrics, capture_close):
-    """Carry dated, published rows until the next allowed history write."""
     last_check = cached.get("pc_last_checked_utc")
     try:
         elapsed = now - datetime.fromisoformat(last_check)
@@ -287,11 +299,13 @@ def backfill_reports(series, days, cached, now, metrics, capture_close):
 
 
 def daily_metrics(hist, days, capture_close, gex, *, cached=None, now=None):
-    """Never persist a partial session or mix proxy values with the SPX series."""
     series = {}
     for key in ("gex", *PC_NAMES.values()):
-        series[key] = {row["date"]: number(row["val"]) for row in hist[key]
-                       if number(row["val"]) is not None}
+        series[key] = {
+            row["date"]: number(row["val"])
+            for row in hist[key]
+            if number(row["val"]) is not None
+        }
     day = days[-1]
     if capture_close and day not in series["gex"]:
         value = eligible_close(gex, day, capture_close)
@@ -307,8 +321,9 @@ def daily_metrics(hist, days, capture_close, gex, *, cached=None, now=None):
         metrics[f"{key}_history_days"] = len(samples)
         if key == "gex" and len(samples) == 252:
             metrics["spx_gex_pct_1y"] = round(100 * sum(v <= samples[-1] for v in samples) / 252)
-        elif key != "gex" and len(samples) == 5:
-            metrics[f"{key}_5dma"] = round(sum(samples) / 5, 3)
+        elif key != "gex" and len(samples) >= 4:
+            # 容错优化：当最新日报告尚未发布（4/5样本）时先用现有样本均值，避免页面长期空白
+            metrics[f"{key}_5dma"] = round(sum(samples) / len(samples), 3)
         if capture_close:
             hist[key] = [{"date": d, "val": values[d]} for d in sorted(values)[-252:]]
     return metrics
