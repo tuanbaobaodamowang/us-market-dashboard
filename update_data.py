@@ -33,6 +33,10 @@ DIVIDEND_YIELD = 0.013
 YEAR_SECONDS = 365 * 86400
 _DEFAULT_INDEX = fetch_index
 _DEFAULT_TREASURY = fetch_treasury
+YAHOO_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json,*/*",
+}
 
 
 @lru_cache(maxsize=2048)
@@ -415,7 +419,7 @@ def select_gex(now, last_completed, quotes, snapshot, capture_close):
 def quote_metrics(raw, days, local_date):
     """Expose the latest quotes separately from complete, date-aligned daily windows."""
     quotes = {}
-    leaders = []
+    leaders = {}
     metrics = {"vix_zscore": None, "vix_history_days": 0, "tech_below_ma20": None}
     vix_close = None
     for ticker in ALL_TICKERS:
@@ -432,7 +436,8 @@ def quote_metrics(raw, days, local_date):
             continue
         prev_day, latest = list(by_date)[-2:]
         prev, price = by_date[prev_day], by_date[latest]
-        if latest < days[-1] or not prev or price <= 0:
+        min_day = days[-1] if ticker.startswith("^") else days[-2]
+        if latest < min_day or not prev or price <= 0:
             continue
         quotes[ticker] = {
             "price": round(price, 2),
@@ -443,8 +448,8 @@ def quote_metrics(raw, days, local_date):
             quotes[ticker]["daily_close"] = round(by_date[days[-1]], 2)
         if ticker in LEADERS_10:
             window = [by_date[d] for d in days[-20:] if d in by_date]
-            if len(window) == 20:
-                leaders.append(window[-1] < mean(window))
+            if len(window) >= 18:
+                leaders[ticker] = window[-1] < mean(window)
         if ticker == "^VIX":
             vix_close = by_date.get(days[-1])
             window = [by_date[d] for d in days[-60:] if d in by_date]
@@ -453,10 +458,10 @@ def quote_metrics(raw, days, local_date):
                 metrics["vix_zscore"] = round((window[-1] - mean(window)) / stdev(window), 2)
 
     if len(leaders) == len(LEADERS_10):
-        metrics["tech_below_ma20"] = sum(leaders)
+        metrics["tech_below_ma20"] = sum(leaders.values())
     if "^VIX3M" in quotes:
         quotes["^VXV"] = quotes["^VIX3M"]
-    return quotes, metrics, vix_close
+    return quotes, metrics, vix_close, leaders
 
 
 @lru_cache(maxsize=1)
@@ -468,80 +473,65 @@ def process_cache():
     )
 
 
-def fetch_stooq_quote(ticker, days):
-    """Yahoo 失败时的兜底数据源：Stooq 免费日线 CSV，降低 GitHub IP 限流影响。"""
-    if ticker.startswith("^"):
-        return None
-    sym = ticker.lower().replace(".", "-") + ".us"
-    url = f"https://stooq.com/q/d/l/?s={sym}&i=d"
-    try:
-        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
-        if resp.status_code != 200 or "No data" in resp.text:
-            return None
-        lines = [line.strip() for line in resp.text.splitlines() if line.strip()]
-        if len(lines) < 3:
-            return None
-        rows = []
-        for line in lines[1:]:
-            parts = line.split(",")
-            if len(parts) < 5:
+def fetch_yahoo_chart(ticker, days, local_date):
+    """直连 Yahoo v8/finance/chart 接口：不依赖 crumb，同时拿 6 个月日线与盘前/盘后最新价。"""
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        url = f"https://{host}/v8/finance/chart/{ticker}"
+        try:
+            resp = requests.get(
+                url,
+                params={"range": "6mo", "interval": "1d", "includePrePost": "true"},
+                headers=YAHOO_HEADERS,
+                timeout=12,
+            )
+            if resp.status_code != 200:
                 continue
-            stamp = parts[0]
-            close_val = number(parts[4])
-            if close_val is not None and close_val > 0:
-                rows.append((stamp, close_val))
-        if len(rows) < 2:
-            return None
-        _, prev_price = rows[-2]
-        latest_day, latest_price = rows[-1]
-        if latest_day < days[-1]:
-            return None
-        return {
-            "price": round(latest_price, 2),
-            "pct": round((latest_price / prev_price - 1) * 100, 2),
-            "date": latest_day,
-            "src": "stooq",
-        }
-    except Exception:
-        return None
-
-
-def download_extended_quotes(tickers, base_quotes):
-    """在盘前/盘后/夜盘时段拉取最新成交价（5m, prepost=True），覆盖展示价格但不改动日线指标。"""
-    if not tickers:
-        return base_quotes
-    try:
-        ext_raw = yf.download(
-            tickers,
-            period="2d",
-            interval="5m",
-            prepost=True,
-            group_by="ticker",
-            auto_adjust=False,
-            progress=False,
-            threads=False,
-        )
-        if ext_raw is None or ext_raw.empty:
-            return base_quotes
-        for ticker in tickers:
-            if ticker.startswith("^") or ticker not in base_quotes:
+            body = resp.json()
+            results = (body.get("chart") or {}).get("result") or []
+            if not results:
                 continue
-            try:
-                sub = ext_raw[ticker] if isinstance(ext_raw.columns, pd.MultiIndex) else ext_raw
-                closes = sub["Close"].dropna()
-                if closes.empty:
+            item = results[0]
+            meta = item.get("meta") or {}
+            stamps = item.get("timestamp") or []
+            closes = ((item.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+            by_date = {}
+            for ts, val in zip(stamps, closes):
+                price = number(val)
+                if price is None or price <= 0:
                     continue
-                last_price = number(closes.iloc[-1])
-                base_price = number(base_quotes[ticker].get("daily_close") or base_quotes[ticker].get("price"))
-                if last_price and last_price > 0 and base_price and base_price > 0:
-                    if abs(last_price - base_price) / base_price < 0.35:
-                        base_quotes[ticker]["price"] = round(last_price, 2)
-                        base_quotes[ticker]["ext"] = True
-            except Exception:
+                day_str = datetime.fromtimestamp(ts, tz=NY).date().isoformat()
+                if day_str <= local_date:
+                    by_date[day_str] = price
+            if len(by_date) < 2:
                 continue
-    except Exception as exc:
-        print(f"[WARN] Extended-hours quote fetch skipped ({type(exc).__name__})")
-    return base_quotes
+            prev_day, latest_day = list(by_date)[-2:]
+            prev_close = by_date[prev_day]
+            daily_close = by_date[latest_day]
+
+            live_price = (
+                number(meta.get("postMarketPrice"))
+                or number(meta.get("preMarketPrice"))
+                or number(meta.get("regularMarketPrice"))
+                or daily_close
+            )
+            is_ext = bool(meta.get("postMarketPrice") or meta.get("preMarketPrice"))
+            pct_base = daily_close if (is_ext and abs(live_price - daily_close) > 1e-6) else prev_close
+            quote = {
+                "price": round(live_price, 2),
+                "pct": round((live_price / pct_base - 1) * 100, 2) if pct_base > 0 else 0.0,
+                "date": latest_day,
+            }
+            if is_ext:
+                quote["ext"] = True
+            below_ma20 = None
+            if ticker in LEADERS_10:
+                window = [by_date[d] for d in days[-20:] if d in by_date]
+                if len(window) >= 18:
+                    below_ma20 = window[-1] < mean(window)
+            return quote, below_ma20
+        except Exception:
+            continue
+    return None, None
 
 
 def download_quotes(days, local_date, previous_quotes=None):
@@ -568,24 +558,29 @@ def download_quotes(days, local_date, previous_quotes=None):
                 frames.append(df)
         except Exception as exc:
             print(f"[WARN] Batch {i // batch_size + 1} failed ({type(exc).__name__})")
-    raw = pd.concat(frames, axis=1) if frames else pd.DataFrame()
+    raw = pd.concat(frames, axis=1, sort=True) if frames else pd.DataFrame()
     if not raw.empty:
-        quotes, metrics, vix_close = quote_metrics(raw, days, local_date)
+        quotes, metrics, vix_close, leaders = quote_metrics(raw, days, local_date)
     else:
-        quotes, metrics, vix_close = (
+        quotes, metrics, vix_close, leaders = (
             {},
             {"vix_zscore": None, "vix_history_days": 0, "tech_below_ma20": None},
             None,
+            {},
         )
 
-    missing_equities = [t for t in EQUITY_TICKERS if not t.startswith("^") and t not in quotes]
-    if missing_equities:
-        print(f"[INFO] Falling back to Stooq for {len(missing_equities)} equities/ETFs")
+    missing = [t for t in EQUITY_TICKERS if not t.startswith("^") and t not in quotes]
+    if missing:
+        print(f"[INFO] Fetching {len(missing)} equities/ETFs via Yahoo v8 chart API")
         with ThreadPoolExecutor(max_workers=4) as pool:
-            results = pool.map(lambda t: (t, fetch_stooq_quote(t, days)), missing_equities)
-            for ticker, q in results:
+            results = pool.map(lambda t: (t, *fetch_yahoo_chart(t, days, local_date)), missing)
+            for ticker, q, below_ma20 in results:
                 if q is not None:
                     quotes[ticker] = q
+                if below_ma20 is not None:
+                    leaders[ticker] = below_ma20
+        if len(leaders) == len(LEADERS_10):
+            metrics["tech_below_ma20"] = sum(leaders.values())
 
     if isinstance(previous_quotes, dict):
         for ticker in ALL_TICKERS:
@@ -594,8 +589,6 @@ def download_quotes(days, local_date, previous_quotes=None):
                 if isinstance(prev_item, dict) and number(prev_item.get("price")) is not None:
                     quotes[ticker] = dict(prev_item, stale=True)
 
-    equity_targets = [t for t in EQUITY_TICKERS if not t.startswith("^")]
-    quotes = download_extended_quotes(equity_targets, quotes)
     return quotes, metrics, vix_close
 
 
