@@ -322,7 +322,6 @@ def daily_metrics(hist, days, capture_close, gex, *, cached=None, now=None):
         if key == "gex" and len(samples) == 252:
             metrics["spx_gex_pct_1y"] = round(100 * sum(v <= samples[-1] for v in samples) / 252)
         elif key != "gex" and len(samples) >= 4:
-            # 容错优化：当最新日报告尚未发布（4/5样本）时先用现有样本均值，避免页面长期空白
             metrics[f"{key}_5dma"] = round(sum(samples) / len(samples), 3)
         if capture_close:
             hist[key] = [{"date": d, "val": values[d]} for d in sorted(values)[-252:]]
