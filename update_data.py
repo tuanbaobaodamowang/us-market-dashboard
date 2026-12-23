@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from statistics import NormalDist, mean, stdev
+from urllib.parse import quote as url_quote
 
 import numpy as np
 import pandas as pd
@@ -22,6 +23,7 @@ EQUITY_TICKERS = [
     "AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA", "AVGO", "TSM", "AMD",
     "MU", "SOXL", "SPCX", "ANT", "QQQ", "GLD",
     "JPM", "BRK-B", "V", "LLY", "UNH", "XOM", "CVX",
+    "HYG", "IEF", "JPY=X", "DX-Y.NYB",
     "^GSPC", "^TNX", "^IRX", "SHY"
 ]
 VOL_TICKERS = ["^VIX", "^VIX9D", "^VIX3M", "^VVIX", "^SKEW"]
@@ -86,18 +88,21 @@ def contract_terms(sym, spot, now):
     if not spot * 0.75 <= strike <= spot * 1.25:
         return None
     try:
-        remaining = settlement(sym[:-15], sym[-15:-9]) - now
+        yymmdd = sym[-15:-9]
+        expiry_iso = datetime.strptime(yymmdd, "%y%m%d").date().isoformat()
+        remaining = settlement(sym[:-15], yymmdd) - now
     except ValueError:
         return None
     if remaining > 0:
-        return strike, sym[-9] == "C", remaining / YEAR_SECONDS
+        return strike, sym[-9] == "C", remaining / YEAR_SECONDS, expiry_iso
     return None
 
 
 def net_gex(spot, options, as_of=None, *, gex_source=CBOE_SOURCE):
-    """Estimate exposure on live SPX contracts using positive calls and negative puts."""
+    """Estimate total & front-expiry (0DTE/Next-Day) SPX Gamma exposure."""
     now = (as_of or datetime.now(timezone.utc)).timestamp()
     net = gross = covered = 0.0
+    by_expiry = {}
     normal = NormalDist()
     terms = []
     for opt in options:
@@ -109,10 +114,13 @@ def net_gex(spot, options, as_of=None, *, gex_source=CBOE_SOURCE):
         if not contract:
             continue
 
-        _, call, years = contract
+        _, call, years, expiry_iso = contract
         signed = (oi if call else -oi) * gamma
         net += signed
         gross += abs(signed)
+        bucket = by_expiry.setdefault(expiry_iso, [0.0, 0.0])
+        bucket[0] += signed
+        bucket[1] += abs(signed)
 
         iv = number(opt.get("iv"))
         if not iv or iv <= 0:
@@ -132,11 +140,20 @@ def net_gex(spot, options, as_of=None, *, gex_source=CBOE_SOURCE):
 
     if not gross or not math.isfinite(gross):
         return {}
+    scale = spot ** 2 / 1e9
     result = {
-        "spx_net_gex_b": round(net * spot ** 2 / 1e9, 2),
+        "spx_net_gex_b": round(net * scale, 2),
         "gex_source": gex_source,
         "spx_flip_coverage_pct": round(100 * covered / gross, 2),
     }
+    if by_expiry:
+        front_exp = min(by_expiry)
+        front_net, front_gross = by_expiry[front_exp]
+        result["spx_front_expiry"] = front_exp
+        result["spx_front_gex_b"] = round(front_net * scale, 2)
+        result["spx_ex_front_gex_b"] = round((net - front_net) * scale, 2)
+        result["spx_front_share_pct"] = round(100 * front_gross / gross, 1)
+
     if covered < 0.95 * gross:
         return {**result, "spx_flip_status": "insufficient_inputs"}
 
@@ -189,7 +206,6 @@ def compute_spx_gex_from_cboe(now, last_completed):
 
 
 def yahoo_iv(row, stock, bond, years, call):
-    """Invert a credible midpoint, or accept only corroborated vendor volatility."""
     sign = 1 if call else -1
     intrinsic = max(0, sign * (stock - bond))
     bid = number(row.get("bid")) or 0
@@ -227,7 +243,7 @@ def yahoo_contract(row, spot, now, rate):
     terms = contract_terms(sym, spot, now)
     if not terms or not oi or oi <= 0:
         return None
-    strike, call, years = terms
+    strike, call, years, _ = terms
     if number(row.get("strike", strike)) != strike:
         return None
     stock = spot * math.exp(-DIVIDEND_YIELD * years)
@@ -242,7 +258,6 @@ def yahoo_contract(row, spot, now, rate):
 
 
 def yahoo_options(spx, dates, spot, now, rate):
-    """Limit outstanding requests and stop on a failed batch."""
     with ThreadPoolExecutor(max_workers=4) as pool:
         for start in range(0, len(dates), 4):
             for chain in pool.map(spx.option_chain, dates[start:start + 4]):
@@ -256,7 +271,6 @@ def yahoo_options(spx, dates, spot, now, rate):
 
 
 def compute_spx_gex_from_yfinance_spx(now, last_completed, quotes=None):
-    """Use Yahoo only for the dashboard. Its Greeks are estimated, never archived."""
     try:
         local = now.astimezone(NY)
         spx = yf.Ticker("^SPX")
@@ -293,7 +307,6 @@ def compute_spx_gex_from_yfinance_spx(now, last_completed, quotes=None):
 
 
 def compute_gex_fallback_spy_yf(now):
-    """Keep the SPY estimate separate. It cannot stand in for SPX or its history."""
     try:
         spy = yf.Ticker("SPY")
         hist = spy.history(period="5d")
@@ -329,7 +342,6 @@ def compute_gex_fallback_spy_yf(now):
 
 
 def snapshot_spx(now, last_completed, snapshot):
-    """Whitelist the fields of a single dated SPX chain, including a genuine zero."""
     metrics = snapshot.get("metrics") if isinstance(snapshot, dict) else None
     if not isinstance(metrics, dict) or snapshot.get("schema_version") != 2:
         return {}, None
@@ -341,9 +353,13 @@ def snapshot_spx(now, last_completed, snapshot):
             return {}, None
     except (KeyError, TypeError, ValueError):
         return {}, None
-    fields = ("spx_chain_as_of_et", "spx_last_trade_et", "gex_source", "spx_flip_status")
-    result = {key: metrics[key] for key in fields if isinstance(metrics.get(key), str)}
-    for key in ("spx_net_gex_b", "spx_gamma_flip", "spx_gamma_flip_dist_pct", "spx_flip_coverage_pct"):
+    str_fields = ("spx_chain_as_of_et", "spx_last_trade_et", "gex_source", "spx_flip_status", "spx_front_expiry")
+    num_fields = (
+        "spx_net_gex_b", "spx_gamma_flip", "spx_gamma_flip_dist_pct", "spx_flip_coverage_pct",
+        "spx_front_gex_b", "spx_ex_front_gex_b", "spx_front_share_pct",
+    )
+    result = {key: metrics[key] for key in str_fields if isinstance(metrics.get(key), str)}
+    for key in num_fields:
         value = number(metrics.get(key))
         if value is not None:
             result[key] = value
@@ -416,10 +432,67 @@ def select_gex(now, last_completed, quotes, snapshot, capture_close):
     )
 
 
+def calc_vol_stats(by_date, pct):
+    """计算 20 日日收益率标准差（σ）及当日涨跌幅的波动率倍数（Z-Move）。"""
+    ordered = [by_date[d] for d in sorted(by_date)[-21:] if by_date[d] and by_date[d] > 0]
+    if len(ordered) < 15:
+        return None, None
+    rets = [(ordered[i] / ordered[i - 1] - 1) * 100 for i in range(1, len(ordered))]
+    if len(rets) < 14:
+        return None, None
+    sig = stdev(rets)
+    if not math.isfinite(sig) or sig <= 0.05:
+        return None, None
+    return round(sig, 2), round(pct / sig, 2)
+
+
+def compute_vol_trends(vol_series, days):
+    """构建近 20 日 SKEW / VIX 期限比趋势，并自动检测过去 15 日是否触发过阶段三冲击。"""
+    vix_map = vol_series.get("^VIX", {})
+    vix9d_map = vol_series.get("^VIX9D", {})
+    vix3m_map = vol_series.get("^VIX3M", {})
+    vvix_map = vol_series.get("^VVIX", {})
+    skew_map = vol_series.get("^SKEW", {})
+
+    trend_20d = []
+    for d in days[-20:]:
+        vix_d = vix_map.get(d)
+        vix3m_d = vix3m_map.get(d)
+        skew_d = skew_map.get(d)
+        ratio_d = round(vix_d / vix3m_d, 3) if (vix_d and vix3m_d and vix3m_d > 0) else None
+        skew_val = round(skew_d, 2) if skew_d is not None else None
+        if ratio_d is not None or skew_val is not None:
+            trend_20d.append({"date": d[5:], "full_date": d, "skew": skew_val, "ratio": ratio_d})
+
+    prior_stress = False
+    stress_reason = None
+    start_idx = max(60, len(days) - 15)
+    for idx in range(start_idx, len(days)):
+        d = days[idx]
+        vix_d = vix_map.get(d)
+        if not vix_d or vix_d <= 0:
+            continue
+        vix9d_d = vix9d_map.get(d)
+        if vix9d_d and (vix9d_d / vix_d) > 1.05:
+            prior_stress = True
+            stress_reason = f"{d} 短端倒挂 {vix9d_d / vix_d:.2f}x"
+            continue
+        vix3m_d = vix3m_map.get(d)
+        vvix_d = vvix_map.get(d)
+        window = [vix_map[w] for w in days[idx - 59 : idx + 1] if w in vix_map]
+        if len(window) == 60 and stdev(window) > 0 and vix3m_d and vvix_d:
+            vz = (vix_d - mean(window)) / stdev(window)
+            if vz > 2.0 and (vix_d / vix3m_d) > 1.03 and vvix_d > 110:
+                prior_stress = True
+                stress_reason = f"{d} 波动共振 Z={vz:.1f}σ"
+
+    return trend_20d, prior_stress, stress_reason
+
+
 def quote_metrics(raw, days, local_date):
-    """Expose the latest quotes separately from complete, date-aligned daily windows."""
     quotes = {}
     leaders = {}
+    vol_series = {}
     metrics = {"vix_zscore": None, "vix_history_days": 0, "tech_below_ma20": None}
     vix_close = None
     for ticker in ALL_TICKERS:
@@ -430,22 +503,28 @@ def quote_metrics(raw, days, local_date):
         for timestamp, val in close.items():
             stamp = timestamp.date().isoformat()
             price = number(val)
-            if price is not None and stamp <= local_date:
+            if price is not None and price > 0 and stamp <= local_date:
                 by_date[stamp] = price
+        if ticker in VOL_TICKERS:
+            vol_series[ticker] = by_date
         if len(by_date) < 2:
             continue
-        prev_day, latest = list(by_date)[-2:]
+        ordered_days = sorted(by_date)
+        prev_day, latest = ordered_days[-2:]
         prev, price = by_date[prev_day], by_date[latest]
         min_day = days[-1] if ticker.startswith("^") else days[-2]
         if latest < min_day or not prev or price <= 0:
             continue
-        quotes[ticker] = {
-            "price": round(price, 2),
-            "pct": round((price / prev - 1) * 100, 2),
-            "date": latest,
-        }
+        pct = round((price / prev - 1) * 100, 2)
+        item = {"price": round(price, 2), "pct": pct, "date": latest}
+        if not ticker.startswith("^"):
+            sig, zm = calc_vol_stats(by_date, pct)
+            if sig is not None:
+                item["sigma_20d"] = sig
+                item["z_move"] = zm
         if ticker in VOL_TICKERS and days[-1] in by_date:
-            quotes[ticker]["daily_close"] = round(by_date[days[-1]], 2)
+            item["daily_close"] = round(by_date[days[-1]], 2)
+        quotes[ticker] = item
         if ticker in LEADERS_10:
             window = [by_date[d] for d in days[-20:] if d in by_date]
             if len(window) >= 18:
@@ -461,6 +540,14 @@ def quote_metrics(raw, days, local_date):
         metrics["tech_below_ma20"] = sum(leaders.values())
     if "^VIX3M" in quotes:
         quotes["^VXV"] = quotes["^VIX3M"]
+
+    trend_20d, prior_stress, stress_reason = compute_vol_trends(vol_series, days)
+    if trend_20d:
+        metrics["trend_20d"] = trend_20d
+    metrics["prior_stress_15d"] = prior_stress
+    if stress_reason:
+        metrics["prior_stress_reason"] = stress_reason
+
     return quotes, metrics, vix_close, leaders
 
 
@@ -474,9 +561,10 @@ def process_cache():
 
 
 def fetch_yahoo_chart(ticker, days, local_date):
-    """直连 Yahoo v8/finance/chart 接口：不依赖 crumb，同时拿 6 个月日线与盘前/盘后最新价。"""
+    """直连 Yahoo v8/finance/chart 接口：拿 6 个月日线、20D σ 波动率及盘前/盘后最新价。"""
+    encoded = url_quote(ticker, safe="=^.-")
     for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
-        url = f"https://{host}/v8/finance/chart/{ticker}"
+        url = f"https://{host}/v8/finance/chart/{encoded}"
         try:
             resp = requests.get(
                 url,
@@ -504,25 +592,28 @@ def fetch_yahoo_chart(ticker, days, local_date):
                     by_date[day_str] = price
             if len(by_date) < 2:
                 continue
-            prev_day, latest_day = list(by_date)[-2:]
+            ordered_days = sorted(by_date)
+            prev_day, latest_day = ordered_days[-2:]
             prev_close = by_date[prev_day]
             daily_close = by_date[latest_day]
 
-            live_price = (
-                number(meta.get("postMarketPrice"))
-                or number(meta.get("preMarketPrice"))
-                or number(meta.get("regularMarketPrice"))
-                or daily_close
-            )
-            is_ext = bool(meta.get("postMarketPrice") or meta.get("preMarketPrice"))
-            pct_base = daily_close if (is_ext and abs(live_price - daily_close) > 1e-6) else prev_close
-            quote = {
-                "price": round(live_price, 2),
-                "pct": round((live_price / pct_base - 1) * 100, 2) if pct_base > 0 else 0.0,
-                "date": latest_day,
-            }
-            if is_ext:
+            post_px = number(meta.get("postMarketPrice"))
+            pre_px = number(meta.get("preMarketPrice"))
+            reg_px = number(meta.get("regularMarketPrice"))
+            live_price = post_px or pre_px or reg_px or daily_close
+            is_ext = bool((post_px or pre_px) and abs(live_price - daily_close) > 1e-4)
+
+            pct = round((live_price / prev_close - 1) * 100, 2) if prev_close > 0 else 0.0
+            quote = {"price": round(live_price, 2), "pct": pct, "date": latest_day}
+            if is_ext and daily_close > 0:
                 quote["ext"] = True
+                quote["ext_pct"] = round((live_price / daily_close - 1) * 100, 2)
+
+            sig, zm = calc_vol_stats(by_date, pct)
+            if sig is not None:
+                quote["sigma_20d"] = sig
+                quote["z_move"] = zm
+
             below_ma20 = None
             if ticker in LEADERS_10:
                 window = [by_date[d] for d in days[-20:] if d in by_date]
@@ -564,14 +655,15 @@ def download_quotes(days, local_date, previous_quotes=None):
     else:
         quotes, metrics, vix_close, leaders = (
             {},
-            {"vix_zscore": None, "vix_history_days": 0, "tech_below_ma20": None},
+            {"vix_zscore": None, "vix_history_days": 0, "tech_below_ma20": None, "prior_stress_15d": False},
             None,
             {},
         )
 
+    # 对缺失的个股/ETF/外汇，直连 Yahoo v8 chart API 补齐（含盘前盘后与 20D σ）
     missing = [t for t in EQUITY_TICKERS if not t.startswith("^") and t not in quotes]
     if missing:
-        print(f"[INFO] Fetching {len(missing)} equities/ETFs via Yahoo v8 chart API")
+        print(f"[INFO] Fetching {len(missing)} assets via Yahoo v8 chart API")
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = pool.map(lambda t: (t, *fetch_yahoo_chart(t, days, local_date)), missing)
             for ticker, q, below_ma20 in results:
@@ -582,12 +674,23 @@ def download_quotes(days, local_date, previous_quotes=None):
         if len(leaders) == len(LEADERS_10):
             metrics["tech_below_ma20"] = sum(leaders.values())
 
+    # 对极端偶发缺失，从上一版 data.json 兜底
     if isinstance(previous_quotes, dict):
         for ticker in ALL_TICKERS:
             if ticker not in quotes and ticker in previous_quotes:
                 prev_item = previous_quotes[ticker]
                 if isinstance(prev_item, dict) and number(prev_item.get("price")) is not None:
                     quotes[ticker] = dict(prev_item, stale=True)
+
+    # 计算跨资产高收益信用风险偏好比（HYG / IEF）
+    hyg = quotes.get("HYG")
+    ief = quotes.get("IEF")
+    if hyg and ief and number(hyg.get("price")) and number(ief.get("price")) and ief["price"] > 0:
+        metrics["credit_ratio"] = round(hyg["price"] / ief["price"], 4)
+        h_pct = number(hyg.get("pct")) or 0.0
+        i_pct = number(ief.get("pct")) or 0.0
+        metrics["credit_pct"] = round(((1 + h_pct / 100) / (1 + i_pct / 100) - 1) * 100, 2)
+        metrics["credit_date"] = hyg.get("date") or ief.get("date")
 
     return quotes, metrics, vix_close
 
@@ -637,7 +740,8 @@ def main(snapshot_path=None):
         write_json(history_path, hist)
     print(
         f"[DONE] {len(quotes)} quotes, daily through {days[-1]}, "
-        f"GEX closes {metrics['gex_history_days']}/252"
+        f"GEX closes {metrics['gex_history_days']}/252, "
+        f"prior_stress_15d={metrics.get('prior_stress_15d')}"
     )
 
 
