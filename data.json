@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-23 11:46 SGT",
+  "updated_at": "2026-12-23 11:53 SGT",
   "quotes": {
     "^GSPC": {
       "price": 7318.07,
@@ -92,12 +92,11 @@
         "pc_index": 0.87
       },
       "2026-12-22": {
+        "pc_equity": 0.57,
         "pc_total": 0.89,
-        "pc_index": 1.04,
-        "pc_equity": 0.57
+        "pc_index": 1.04
       }
     },
-    "pc_last_checked_utc": "2026-12-23T03:46:29.440967+00:00",
     "gex_history_days": 0,
     "pc_equity_history_days": 5,
     "pc_equity_5dma": 0.586,
