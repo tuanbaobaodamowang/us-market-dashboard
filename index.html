@@ -736,7 +736,6 @@ let loading = false;
 function buildSnapshot(json) {
   const q = json.quotes;
   if (!q || typeof q !== "object" || Array.isArray(q)) throw new Error("缺少 quotes");
-  // Pre-fix data.json contains partial windows and possibly SPY in the SPX fields.
   const m = json.schema_version === 2 ? json.metrics || {} : {};
   const vixQuotes = [q["^VIX"], q["^VIX9D"], q["^VIX3M"] || q["^VXV"]];
   const dates = new Set(vixQuotes.filter(Boolean).map(item => item.date));
@@ -745,7 +744,7 @@ function buildSnapshot(json) {
     const value = useClose ? item?.daily_close : item?.price;
     return finite(value) && value > 0 ? value : null;
   });
-  const pc = key => m[key + "_history_days"] === 5 ? numeric(m[key + "_5dma"]) : null;
+  const pc = key => m[key + "_history_days"] >= 4 ? numeric(m[key + "_5dma"]) : null;
   const values = Object.freeze({
     vix, short, long, termDay: useClose ? m.daily_as_of : q["^VIX"]?.date,
     vvix: numeric(q["^VVIX"]?.price), skew: numeric(q["^SKEW"]?.price),
@@ -919,7 +918,6 @@ function renderIndicators() {
     chart.update("none");
   }
 
-  // Each condition has three states. Missing inputs are never a negative signal.
   const r = [
     complete(pcs, pct) ? pcs > 0.75 && pct > 1.15 : null,
     complete(pci, cor1m) ? pci > 1.25 && cor1m > 40 : null,
@@ -945,7 +943,6 @@ function renderIndicators() {
 
 function stressScoreAt(inputs, flip, gexpct) {
   const {vixz, ratio, vvix, cor1m, dspxr, pcs, pci, breadth} = inputs;
-  // Weighted Stress Index (0-100): 35% Vol, 30% Gamma, 20% Corr, 15% P/C & Breadth
   const volScore = Math.min(100, Math.max(0, (vixz + 1) / 4.5 * 50 + (ratio - 0.85) / 0.35 * 30 + (vvix - 75) / 65 * 20));
   const gammaScore = Math.min(100, Math.max(0, (100 - gexpct) * 0.65 + (flip < 0 ? Math.min(35, -flip * 8) : 0)));
   const corrScore = Math.min(100, Math.max(0, (cor1m - 12) / 38 * 70 + (dspxr < 2.2 ? (2.2 - dspxr) * 30 : 0)));
@@ -966,16 +963,12 @@ function stressBounds(inputs, baseRisk, recovery, percentile = inputs.gexpct) {
   const {vixz, ratio, vvix, cor1m, dspxr, pcs, pct, pci, breadth, flip} = inputs;
   if (!complete(vixz, ratio, vvix, cor1m, dspxr, pcs, pct, pci, breadth)) return null;
   const interval = !complete(flip, percentile);
-  // The recovery lock is a manual scenario input. Never bound an incomplete simulation.
   if (inputs.lock && (interval || !finite(inputs.r9d))) return null;
   function evaluate(f, p) {
     const score = stressScoreAt(inputs, f, p);
     const risk = baseRisk + Number(f < -1.5 && p < 10);
     return { score, phase: phaseAt(score, risk, recovery) };
   }
-  // Both stress and the third risk flag increase monotonically as either Gamma
-  // input falls. The Flip penalty saturates at -35/8%. These are mathematical
-  // endpoints, never observations, and are not written to the model or sliders.
   const low = evaluate(flip ?? 0, percentile ?? 100);
   const high = evaluate(flip ?? (-35 / 8), percentile ?? 0);
   return {
@@ -1055,7 +1048,6 @@ function display(values) {
     const key = el.id.slice(3);
     const value = numeric(displayed[key]);
     displayed[key] = value;
-    // The range input rounds to step/min/max. Only manual edits can change model values.
     el.value = value ?? el.defaultValue;
     el.classList.toggle("missing", value === null);
     el.setAttribute("aria-valuetext", value === null ? "缺数据" : String(value));
