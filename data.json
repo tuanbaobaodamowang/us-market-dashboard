@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-25 03:38 SGT",
+  "updated_at": "2026-12-25 03:53 SGT",
   "quotes": {
     "AAPL": {
       "price": 345.67,
@@ -198,12 +198,12 @@
     },
     "^TNX": {
       "price": 5.03,
-      "pct": 0.04,
+      "pct": 0.0,
       "date": "2026-12-24"
     },
     "^IRX": {
-      "price": 4.34,
-      "pct": 0.0,
+      "price": 4.33,
+      "pct": -0.12,
       "date": "2026-12-24"
     },
     "SHY": {
@@ -392,9 +392,9 @@
     "spx_gamma_flip": 7356.7,
     "spx_gamma_flip_dist_pct": 1.01,
     "spx_last_trade_et": "2026-12-24T13:20:00-05:00",
-    "spx_chain_as_of_et": "2026-12-24T14:37:37-05:00",
+    "spx_chain_as_of_et": "2026-12-24T14:52:37-05:00",
     "daily_as_of": "2026-12-24",
-    "pc_last_checked_utc": "2026-12-24T19:38:15.905868+00:00",
+    "pc_last_checked_utc": "2026-12-24T19:53:34.528809+00:00",
     "gex_history_days": 2,
     "pc_equity_history_days": 4,
     "pc_equity_5dma": 0.547,
