@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-24 11:07 SGT",
+  "updated_at": "2026-12-24 19:19 SGT",
   "quotes": {
     "AAPL": {
       "price": 342.43,
@@ -38,11 +38,11 @@
       "z_move": 0.08
     },
     "META": {
-      "price": 732.04,
-      "pct": 1.32,
-      "date": "2026-12-22",
-      "sigma_20d": 2.47,
-      "z_move": 0.53
+      "price": 730.22,
+      "pct": -0.25,
+      "date": "2026-12-23",
+      "sigma_20d": 2.43,
+      "z_move": -0.1
     },
     "TSLA": {
       "price": 394.02,
@@ -87,18 +87,18 @@
       "z_move": 0.4
     },
     "SPCX": {
-      "price": 150.35,
-      "pct": -0.94,
-      "date": "2026-12-22",
-      "sigma_20d": 2.98,
-      "z_move": -0.32
+      "price": 154.91,
+      "pct": 3.03,
+      "date": "2026-12-23",
+      "sigma_20d": 2.62,
+      "z_move": 1.16
     },
     "ANT": {
-      "price": 137.85,
-      "pct": -7.17,
-      "date": "2026-12-22",
-      "sigma_20d": 6.38,
-      "z_move": -1.12
+      "price": 152.91,
+      "pct": 10.92,
+      "date": "2026-12-23",
+      "sigma_20d": 6.28,
+      "z_move": 1.74
     },
     "QQQ": {
       "price": 677.26,
@@ -178,18 +178,18 @@
       "z_move": -0.02
     },
     "JPY=X": {
-      "price": 161.61,
-      "pct": -0.05,
-      "date": "2026-12-23",
+      "price": 161.97,
+      "pct": 0.22,
+      "date": "2026-12-24",
       "sigma_20d": 0.23,
-      "z_move": -0.22
+      "z_move": 0.95
     },
     "DX-Y.NYB": {
-      "price": 106.23,
-      "pct": 0.11,
-      "date": "2026-12-23",
+      "price": 106.28,
+      "pct": -0.09,
+      "date": "2026-12-24",
       "sigma_20d": 0.36,
-      "z_move": 0.3
+      "z_move": -0.25
     },
     "^GSPC": {
       "price": 7378.44,
@@ -214,9 +214,9 @@
       "z_move": 0.07
     },
     "^VIX": {
-      "price": 15.68,
-      "pct": -9.63,
-      "date": "2026-12-23",
+      "price": 15.61,
+      "pct": -0.45,
+      "date": "2026-12-24",
       "daily_close": 15.68
     },
     "^VIX9D": {
@@ -397,12 +397,11 @@
     "spx_ex_front_gex_b": 12.86,
     "spx_front_share_pct": 6.8,
     "daily_as_of": "2026-12-23",
-    "pc_last_checked_utc": "2026-12-24T03:07:03.129599+00:00",
     "pc_reports": {
       "2026-12-23": {
+        "pc_equity": 0.53,
         "pc_total": 0.72,
-        "pc_index": 0.74,
-        "pc_equity": 0.53
+        "pc_index": 0.74
       }
     },
     "gex_history_days": 1,
