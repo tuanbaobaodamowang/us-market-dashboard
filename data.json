@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-25 08:02 SGT",
+  "updated_at": "2026-12-25 08:58 SGT",
   "quotes": {
     "AAPL": {
       "price": 345.67,
@@ -390,12 +390,12 @@
     "spx_ex_front_gex_b": 25.98,
     "spx_front_share_pct": 3.1,
     "spx_flip_status": "estimated",
-    "spx_gamma_flip": 7357.5,
+    "spx_gamma_flip": 7357.6,
     "spx_gamma_flip_dist_pct": 1.0,
     "spx_last_trade_et": "2026-12-24T13:20:00-05:00",
-    "spx_chain_as_of_et": "2026-12-24T19:01:46-05:00",
+    "spx_chain_as_of_et": "2026-12-24T19:57:48-05:00",
     "daily_as_of": "2026-12-24",
-    "pc_last_checked_utc": "2026-12-25T00:02:00.988881+00:00",
+    "pc_last_checked_utc": "2026-12-25T00:58:07.524887+00:00",
     "gex_history_days": 2,
     "pc_equity_history_days": 4,
     "pc_equity_5dma": 0.547,
@@ -403,7 +403,14 @@
     "pc_total_5dma": 0.778,
     "pc_index_history_days": 4,
     "pc_index_5dma": 0.877,
-    "gex_reference": null
+    "gex_reference": {
+      "source": "SqueezeMetrics",
+      "start": "2025-12-24",
+      "as_of": "2026-12-24",
+      "sessions": 252,
+      "rank": 117,
+      "percentile": 46.43
+    }
   },
   "treasury": {
     "date": "2026-12-23",
