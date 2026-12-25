@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-25 03:53 SGT",
+  "updated_at": "2026-12-25 08:02 SGT",
   "quotes": {
     "AAPL": {
       "price": 345.67,
@@ -178,11 +178,11 @@
       "z_move": -0.05
     },
     "JPY=X": {
-      "price": 161.93,
-      "pct": 0.2,
+      "price": 161.81,
+      "pct": 0.12,
       "date": "2026-12-24",
       "sigma_20d": 0.23,
-      "z_move": 0.87
+      "z_move": 0.52
     },
     "DX-Y.NYB": {
       "price": 106.06,
@@ -381,6 +381,7 @@
     "credit_ratio": 0.8417,
     "credit_pct": 0.24,
     "credit_date": "2026-12-24",
+    "cor1m": 9.7,
     "spx_net_gex_b": 33.47,
     "gex_source": "Cboe SPX 延迟期权链",
     "spx_flip_coverage_pct": 99.56,
@@ -389,12 +390,12 @@
     "spx_ex_front_gex_b": 25.98,
     "spx_front_share_pct": 3.1,
     "spx_flip_status": "estimated",
-    "spx_gamma_flip": 7356.7,
-    "spx_gamma_flip_dist_pct": 1.01,
+    "spx_gamma_flip": 7357.5,
+    "spx_gamma_flip_dist_pct": 1.0,
     "spx_last_trade_et": "2026-12-24T13:20:00-05:00",
-    "spx_chain_as_of_et": "2026-12-24T14:52:37-05:00",
+    "spx_chain_as_of_et": "2026-12-24T19:01:46-05:00",
     "daily_as_of": "2026-12-24",
-    "pc_last_checked_utc": "2026-12-24T19:53:34.528809+00:00",
+    "pc_last_checked_utc": "2026-12-25T00:02:00.988881+00:00",
     "gex_history_days": 2,
     "pc_equity_history_days": 4,
     "pc_equity_5dma": 0.547,
