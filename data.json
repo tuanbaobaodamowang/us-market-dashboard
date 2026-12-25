@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-25 18:15 SGT",
+  "updated_at": "2026-12-26 01:35 SGT",
   "quotes": {
     "AAPL": {
       "price": 345.67,
@@ -397,12 +397,11 @@
     "spx_ex_front_gex_b": 25.98,
     "spx_front_share_pct": 3.1,
     "daily_as_of": "2026-12-24",
-    "pc_last_checked_utc": "2026-12-25T10:15:09.002198+00:00",
     "pc_reports": {
       "2026-12-24": {
+        "pc_equity": 0.44,
         "pc_total": 0.61,
-        "pc_index": 0.74,
-        "pc_equity": 0.44
+        "pc_index": 0.74
       }
     },
     "gex_history_days": 2,
