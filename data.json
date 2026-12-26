@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-26 07:36 SGT",
+  "updated_at": "2026-12-26 08:45 SGT",
   "quotes": {
     "AAPL": {
       "price": 345.67,
@@ -178,11 +178,11 @@
       "z_move": -0.05
     },
     "JPY=X": {
-      "price": 161.8,
-      "pct": -0.01,
-      "date": "2026-12-25",
+      "price": 161.81,
+      "pct": 0.12,
+      "date": "2026-12-24",
       "sigma_20d": 0.23,
-      "z_move": -0.04
+      "z_move": 0.52
     },
     "DX-Y.NYB": {
       "price": 106.06,
