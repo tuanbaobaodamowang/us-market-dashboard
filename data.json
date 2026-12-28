@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-29 07:29 SGT",
+  "updated_at": "2026-12-29 07:43 SGT",
   "quotes": {
     "AAPL": {
       "price": 343.76,
@@ -178,11 +178,11 @@
       "z_move": -0.03
     },
     "JPY=X": {
-      "price": 162.61,
-      "pct": 0.49,
+      "price": 162.59,
+      "pct": 0.48,
       "date": "2026-12-28",
       "sigma_20d": 0.25,
-      "z_move": 1.98
+      "z_move": 1.95
     },
     "DX-Y.NYB": {
       "price": 106.42,
@@ -390,12 +390,12 @@
     "spx_ex_front_gex_b": 22.13,
     "spx_front_share_pct": 1.8,
     "spx_flip_status": "estimated",
-    "spx_gamma_flip": 7368.5,
+    "spx_gamma_flip": 7368.6,
     "spx_gamma_flip_dist_pct": 0.68,
     "spx_last_trade_et": "2026-12-28T16:14:59-05:00",
-    "spx_chain_as_of_et": "2026-12-28T18:28:39-05:00",
+    "spx_chain_as_of_et": "2026-12-28T18:42:40-05:00",
     "daily_as_of": "2026-12-28",
-    "pc_last_checked_utc": "2026-12-28T23:29:49.819880+00:00",
+    "pc_last_checked_utc": "2026-12-28T23:43:31.088010+00:00",
     "gex_history_days": 3,
     "pc_equity_history_days": 4,
     "pc_equity_5dma": 0.527,
