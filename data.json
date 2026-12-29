@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-29 12:07 SGT",
+  "updated_at": "2026-12-29 12:36 SGT",
   "quotes": {
     "AAPL": {
       "price": 343.76,
@@ -185,11 +185,11 @@
       "z_move": 0.26
     },
     "DX-Y.NYB": {
-      "price": 106.46,
-      "pct": 0.38,
+      "price": 106.45,
+      "pct": 0.36,
       "date": "2026-12-28",
       "sigma_20d": 0.37,
-      "z_move": 1.02
+      "z_move": 0.97
     },
     "^GSPC": {
       "price": 7418.97,
