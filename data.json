@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-29 07:43 SGT",
+  "updated_at": "2026-12-29 11:19 SGT",
   "quotes": {
     "AAPL": {
       "price": 343.76,
@@ -178,18 +178,18 @@
       "z_move": -0.03
     },
     "JPY=X": {
-      "price": 162.59,
-      "pct": 0.48,
+      "price": 161.91,
+      "pct": 0.06,
       "date": "2026-12-28",
-      "sigma_20d": 0.25,
-      "z_move": 1.95
+      "sigma_20d": 0.23,
+      "z_move": 0.26
     },
     "DX-Y.NYB": {
-      "price": 106.42,
-      "pct": 0.34,
+      "price": 106.45,
+      "pct": 0.37,
       "date": "2026-12-28",
       "sigma_20d": 0.37,
-      "z_move": 0.92
+      "z_move": 1.0
     },
     "^GSPC": {
       "price": 7418.97,
@@ -382,27 +382,36 @@
     "credit_pct": -0.09,
     "credit_date": "2026-12-28",
     "cor1m": 8.19,
-    "spx_net_gex_b": 24.92,
+    "dspx": 36.06,
+    "dspx_vix_ratio": 2.337,
+    "spx_chain_as_of_et": "2026-12-28T18:42:40-05:00",
+    "spx_last_trade_et": "2026-12-28T16:14:59-05:00",
     "gex_source": "Cboe SPX 延迟期权链",
-    "spx_flip_coverage_pct": 99.83,
+    "spx_flip_status": "estimated",
     "spx_front_expiry": "2026-12-29",
+    "spx_net_gex_b": 24.92,
+    "spx_gamma_flip": 7368.6,
+    "spx_gamma_flip_dist_pct": 0.68,
+    "spx_flip_coverage_pct": 99.83,
     "spx_front_gex_b": 2.8,
     "spx_ex_front_gex_b": 22.13,
     "spx_front_share_pct": 1.8,
-    "spx_flip_status": "estimated",
-    "spx_gamma_flip": 7368.6,
-    "spx_gamma_flip_dist_pct": 0.68,
-    "spx_last_trade_et": "2026-12-28T16:14:59-05:00",
-    "spx_chain_as_of_et": "2026-12-28T18:42:40-05:00",
     "daily_as_of": "2026-12-28",
-    "pc_last_checked_utc": "2026-12-28T23:43:31.088010+00:00",
+    "pc_last_checked_utc": "2026-12-29T03:19:04.841134+00:00",
+    "pc_reports": {
+      "2026-12-28": {
+        "pc_total": 0.85,
+        "pc_index": 0.95,
+        "pc_equity": 0.62
+      }
+    },
     "gex_history_days": 3,
-    "pc_equity_history_days": 4,
-    "pc_equity_5dma": 0.527,
-    "pc_total_history_days": 4,
-    "pc_total_5dma": 0.745,
-    "pc_index_history_days": 4,
-    "pc_index_5dma": 0.848,
+    "pc_equity_history_days": 5,
+    "pc_equity_5dma": 0.546,
+    "pc_total_history_days": 5,
+    "pc_total_5dma": 0.766,
+    "pc_index_history_days": 5,
+    "pc_index_5dma": 0.868,
     "gex_reference": {
       "source": "SqueezeMetrics",
       "start": "2025-12-26",
