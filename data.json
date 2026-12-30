@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-30 11:23 SGT",
+  "updated_at": "2026-12-30 19:43 SGT",
   "quotes": {
     "AAPL": {
       "price": 343.4,
@@ -178,18 +178,18 @@
       "z_move": -0.58
     },
     "JPY=X": {
-      "price": 162.58,
-      "pct": 0.42,
-      "date": "2026-12-29",
+      "price": 162.45,
+      "pct": -0.08,
+      "date": "2026-12-30",
       "sigma_20d": 0.24,
-      "z_move": 1.74
+      "z_move": -0.33
     },
     "DX-Y.NYB": {
-      "price": 106.83,
-      "pct": 0.4,
-      "date": "2026-12-29",
+      "price": 106.91,
+      "pct": 0.1,
+      "date": "2026-12-30",
       "sigma_20d": 0.37,
-      "z_move": 1.08
+      "z_move": 0.27
     },
     "^GSPC": {
       "price": 7393.4,
@@ -214,9 +214,9 @@
       "z_move": -0.07
     },
     "^VIX": {
-      "price": 15.55,
-      "pct": 0.78,
-      "date": "2026-12-29",
+      "price": 15.67,
+      "pct": 0.77,
+      "date": "2026-12-30",
       "daily_close": 15.55
     },
     "^VIX9D": {
@@ -404,12 +404,11 @@
         "pc_index": 0.95
       },
       "2026-12-29": {
+        "pc_equity": 0.6,
         "pc_total": 0.83,
-        "pc_index": 0.94,
-        "pc_equity": 0.6
+        "pc_index": 0.94
       }
     },
-    "pc_last_checked_utc": "2026-12-30T03:23:50.523554+00:00",
     "gex_history_days": 3,
     "pc_equity_history_days": 5,
     "pc_equity_5dma": 0.552,
