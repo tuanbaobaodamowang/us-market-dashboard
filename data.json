@@ -1,240 +1,240 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-31 20:05 SGT",
+  "updated_at": "2027-01-01 04:28 SGT",
   "quotes": {
     "AAPL": {
-      "price": 339.98,
-      "pct": -1.0,
-      "date": "2026-12-30",
-      "sigma_20d": 1.29,
-      "z_move": -0.78
+      "price": 337.16,
+      "pct": -0.83,
+      "date": "2026-12-31",
+      "sigma_20d": 1.3,
+      "z_move": -0.64
     },
     "MSFT": {
-      "price": 462.17,
-      "pct": 0.07,
-      "date": "2026-12-30",
-      "sigma_20d": 2.34,
-      "z_move": 0.03
+      "price": 457.22,
+      "pct": -1.07,
+      "date": "2026-12-31",
+      "sigma_20d": 2.35,
+      "z_move": -0.46
     },
     "NVDA": {
-      "price": 136.67,
-      "pct": -2.46,
-      "date": "2026-12-30",
-      "sigma_20d": 4.36,
-      "z_move": -0.56
+      "price": 135.03,
+      "pct": -1.2,
+      "date": "2026-12-31",
+      "sigma_20d": 4.32,
+      "z_move": -0.28
     },
     "GOOGL": {
-      "price": 282.05,
-      "pct": -1.23,
-      "date": "2026-12-30",
-      "sigma_20d": 1.99,
-      "z_move": -0.62
+      "price": 280.89,
+      "pct": -0.41,
+      "date": "2026-12-31",
+      "sigma_20d": 1.9,
+      "z_move": -0.22
     },
     "AMZN": {
-      "price": 271.84,
-      "pct": -0.78,
-      "date": "2026-12-30",
-      "sigma_20d": 1.47,
-      "z_move": -0.53
+      "price": 270.04,
+      "pct": -0.66,
+      "date": "2026-12-31",
+      "sigma_20d": 1.49,
+      "z_move": -0.44
     },
     "META": {
-      "price": 705.19,
-      "pct": -2.34,
-      "date": "2026-12-30",
+      "price": 701.3,
+      "pct": -0.55,
+      "date": "2026-12-31",
       "sigma_20d": 2.45,
-      "z_move": -0.96
+      "z_move": -0.22
     },
     "TSLA": {
-      "price": 387.54,
-      "pct": 0.86,
-      "date": "2026-12-30",
-      "sigma_20d": 3.15,
+      "price": 390.81,
+      "pct": 0.84,
+      "date": "2026-12-31",
+      "sigma_20d": 3.16,
       "z_move": 0.27
     },
     "AVGO": {
-      "price": 393.69,
-      "pct": -1.08,
-      "date": "2026-12-30",
-      "sigma_20d": 3.52,
-      "z_move": -0.31
+      "price": 388.96,
+      "pct": -1.2,
+      "date": "2026-12-31",
+      "sigma_20d": 3.54,
+      "z_move": -0.34
     },
     "TSM": {
-      "price": 341.38,
-      "pct": -0.35,
-      "date": "2026-12-30",
-      "sigma_20d": 3.06,
-      "z_move": -0.11
+      "price": 339.57,
+      "pct": -0.53,
+      "date": "2026-12-31",
+      "sigma_20d": 3.04,
+      "z_move": -0.17
     },
     "AMD": {
-      "price": 473.05,
-      "pct": -0.82,
-      "date": "2026-12-30",
+      "price": 465.99,
+      "pct": -1.49,
+      "date": "2026-12-31",
       "sigma_20d": 5.16,
-      "z_move": -0.16
+      "z_move": -0.29
     },
     "MU": {
-      "price": 698.22,
-      "pct": -1.98,
-      "date": "2026-12-30",
-      "sigma_20d": 5.07,
-      "z_move": -0.39
-    },
-    "SOXL": {
-      "price": 35.42,
-      "pct": -4.78,
-      "date": "2026-12-30",
-      "sigma_20d": 11.76,
-      "z_move": -0.41
-    },
-    "SPCX": {
-      "price": 151.0,
-      "pct": -2.27,
-      "date": "2026-12-30",
-      "sigma_20d": 2.5,
-      "z_move": -0.91
-    },
-    "ANT": {
-      "price": 153.37,
-      "pct": 2.02,
-      "date": "2026-12-30",
-      "sigma_20d": 5.34,
-      "z_move": 0.38
-    },
-    "QQQ": {
-      "price": 669.63,
-      "pct": -0.75,
-      "date": "2026-12-30",
-      "sigma_20d": 1.73,
+      "price": 683.07,
+      "pct": -2.17,
+      "date": "2026-12-31",
+      "sigma_20d": 5.08,
       "z_move": -0.43
     },
-    "GLD": {
-      "price": 322.23,
-      "pct": -0.62,
-      "date": "2026-12-30",
-      "sigma_20d": 1.55,
+    "SOXL": {
+      "price": 33.78,
+      "pct": -4.63,
+      "date": "2026-12-31",
+      "sigma_20d": 11.68,
       "z_move": -0.4
     },
+    "SPCX": {
+      "price": 151.93,
+      "pct": 0.62,
+      "date": "2026-12-31",
+      "sigma_20d": 2.48,
+      "z_move": 0.25
+    },
+    "ANT": {
+      "price": 143.25,
+      "pct": -6.6,
+      "date": "2026-12-31",
+      "sigma_20d": 5.66,
+      "z_move": -1.17
+    },
+    "QQQ": {
+      "price": 662.91,
+      "pct": -1.0,
+      "date": "2026-12-31",
+      "sigma_20d": 1.74,
+      "z_move": -0.57
+    },
+    "GLD": {
+      "price": 327.56,
+      "pct": 1.65,
+      "date": "2026-12-31",
+      "sigma_20d": 1.56,
+      "z_move": 1.06
+    },
     "JPM": {
-      "price": 308.22,
+      "price": 305.3,
       "pct": -0.95,
-      "date": "2026-12-30",
+      "date": "2026-12-31",
       "sigma_20d": 1.38,
       "z_move": -0.69
     },
     "BRK-B": {
-      "price": 591.36,
-      "pct": 0.08,
-      "date": "2026-12-30",
-      "sigma_20d": 0.88,
-      "z_move": 0.09
+      "price": 586.71,
+      "pct": -0.79,
+      "date": "2026-12-31",
+      "sigma_20d": 0.9,
+      "z_move": -0.88
     },
     "V": {
-      "price": 443.11,
-      "pct": -0.85,
-      "date": "2026-12-30",
-      "sigma_20d": 1.15,
-      "z_move": -0.74
+      "price": 434.89,
+      "pct": -1.86,
+      "date": "2026-12-31",
+      "sigma_20d": 1.17,
+      "z_move": -1.59
     },
     "LLY": {
-      "price": 1339.25,
-      "pct": -0.82,
-      "date": "2026-12-30",
-      "sigma_20d": 1.26,
-      "z_move": -0.65
+      "price": 1325.09,
+      "pct": -1.06,
+      "date": "2026-12-31",
+      "sigma_20d": 1.12,
+      "z_move": -0.95
     },
     "UNH": {
-      "price": 349.5,
-      "pct": -1.23,
-      "date": "2026-12-30",
-      "sigma_20d": 1.5,
-      "z_move": -0.82
+      "price": 348.91,
+      "pct": -0.17,
+      "date": "2026-12-31",
+      "sigma_20d": 1.38,
+      "z_move": -0.12
     },
     "XOM": {
-      "price": 161.81,
-      "pct": -0.63,
-      "date": "2026-12-30",
+      "price": 162.88,
+      "pct": 0.66,
+      "date": "2026-12-31",
       "sigma_20d": 1.79,
-      "z_move": -0.35
+      "z_move": 0.37
     },
     "CVX": {
-      "price": 213.12,
-      "pct": -0.93,
-      "date": "2026-12-30",
+      "price": 214.83,
+      "pct": 0.8,
+      "date": "2026-12-31",
       "sigma_20d": 1.83,
-      "z_move": -0.51
+      "z_move": 0.44
     },
     "HYG": {
-      "price": 76.08,
-      "pct": -0.26,
-      "date": "2026-12-30",
-      "sigma_20d": 0.2,
-      "z_move": -1.33
+      "price": 75.65,
+      "pct": -0.56,
+      "date": "2026-12-31",
+      "sigma_20d": 0.23,
+      "z_move": -2.45
     },
     "IEF": {
-      "price": 90.54,
-      "pct": 0.03,
-      "date": "2026-12-30",
-      "sigma_20d": 0.29,
-      "z_move": 0.1
+      "price": 89.71,
+      "pct": -0.92,
+      "date": "2026-12-31",
+      "sigma_20d": 0.35,
+      "z_move": -2.6
     },
     "JPY=X": {
-      "price": 162.54,
-      "pct": -0.12,
+      "price": 162.94,
+      "pct": 0.12,
       "date": "2026-12-31",
       "sigma_20d": 0.2,
-      "z_move": -0.6
+      "z_move": 0.61
     },
     "DX-Y.NYB": {
-      "price": 107.07,
-      "pct": 0.06,
+      "price": 107.47,
+      "pct": 0.44,
       "date": "2026-12-31",
-      "sigma_20d": 0.37,
-      "z_move": 0.16
+      "sigma_20d": 0.38,
+      "z_move": 1.17
     },
     "^GSPC": {
-      "price": 7331.44,
-      "pct": -0.84,
-      "date": "2026-12-30"
+      "price": 7264.59,
+      "pct": -0.91,
+      "date": "2026-12-31"
     },
     "^TNX": {
-      "price": 5.06,
-      "pct": -0.16,
-      "date": "2026-12-30"
+      "price": 5.2,
+      "pct": 2.85,
+      "date": "2026-12-31"
     },
     "^IRX": {
-      "price": 4.3,
-      "pct": -0.51,
-      "date": "2026-12-30"
+      "price": 4.31,
+      "pct": 0.09,
+      "date": "2026-12-31"
     },
     "SHY": {
-      "price": 81.15,
-      "pct": 0.05,
-      "date": "2026-12-30",
-      "sigma_20d": 0.1,
-      "z_move": 0.49
+      "price": 81.02,
+      "pct": -0.16,
+      "date": "2026-12-31",
+      "sigma_20d": 0.11,
+      "z_move": -1.49
     },
     "^VIX": {
-      "price": 17.81,
-      "pct": 5.89,
+      "price": 18.09,
+      "pct": 7.55,
       "date": "2026-12-31",
       "daily_close": 16.82
     },
     "^VIX9D": {
-      "price": 14.8,
-      "pct": 13.15,
-      "date": "2026-12-30",
+      "price": 16.09,
+      "pct": 8.72,
+      "date": "2026-12-31",
       "daily_close": 14.8
     },
     "^VIX3M": {
-      "price": 19.12,
-      "pct": 3.63,
-      "date": "2026-12-30",
+      "price": 19.91,
+      "pct": 4.13,
+      "date": "2026-12-31",
       "daily_close": 19.12
     },
     "^VVIX": {
-      "price": 85.18,
-      "pct": 5.16,
-      "date": "2026-12-30",
+      "price": 87.27,
+      "pct": 2.45,
+      "date": "2026-12-31",
       "daily_close": 85.18
     },
     "^SKEW": {
@@ -244,9 +244,9 @@
       "daily_close": 149.14
     },
     "^VXV": {
-      "price": 19.12,
-      "pct": 3.63,
-      "date": "2026-12-30",
+      "price": 19.91,
+      "pct": 4.13,
+      "date": "2026-12-31",
       "daily_close": 19.12
     }
   },
@@ -378,24 +378,24 @@
     ],
     "prior_stress_15d": true,
     "prior_stress_reason": "2026-12-10 短端倒挂 1.08x",
-    "credit_ratio": 0.8403,
-    "credit_pct": -0.29,
-    "credit_date": "2026-12-30",
+    "credit_ratio": 0.8433,
+    "credit_pct": 0.36,
+    "credit_date": "2026-12-31",
     "cor1m": 9.67,
     "dspx": 37.59,
     "dspx_vix_ratio": 2.235,
-    "spx_chain_as_of_et": "2026-12-30T20:04:42-05:00",
-    "spx_last_trade_et": "2026-12-30T16:14:59-05:00",
+    "spx_net_gex_b": -90.59,
     "gex_source": "Cboe SPX 延迟期权链",
-    "spx_flip_status": "estimated",
+    "spx_flip_coverage_pct": 99.98,
     "spx_front_expiry": "2026-12-31",
-    "spx_net_gex_b": -27.77,
-    "spx_gamma_flip": 7379.4,
-    "spx_gamma_flip_dist_pct": -0.65,
-    "spx_flip_coverage_pct": 99.68,
-    "spx_front_gex_b": -9.25,
-    "spx_ex_front_gex_b": -18.51,
-    "spx_front_share_pct": 13.7,
+    "spx_front_gex_b": -52.2,
+    "spx_ex_front_gex_b": -38.38,
+    "spx_front_share_pct": 24.0,
+    "spx_flip_status": "estimated",
+    "spx_gamma_flip": 7348.9,
+    "spx_gamma_flip_dist_pct": -1.25,
+    "spx_last_trade_et": "2026-12-31T15:12:29-05:00",
+    "spx_chain_as_of_et": "2026-12-31T15:27:30-05:00",
     "daily_as_of": "2026-12-30",
     "pc_reports": {
       "2026-12-28": {
